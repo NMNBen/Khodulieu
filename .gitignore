@@ -1,0 +1,11 @@
+__pycache__/
+*.tmp
+~$*
+
+# Vượt giới hạn 100 MB của GitHub; tạo lại bằng: python etl/build_warehouse.py
+warehouse/
+
+# Có họ tên và mã sinh viên của nhóm
+/Bao_cao_*.docx
+/Bao_cao_*.pdf
+report/mau_bia.docx

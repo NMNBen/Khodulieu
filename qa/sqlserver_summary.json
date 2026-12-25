@@ -1,0 +1,11 @@
+{
+  "database": "CzechBankDW",
+  "version": "16.0.1000.6",
+  "edition": "Express Edition (64-bit)",
+  "tables": 28,
+  "rows": 2418088,
+  "columns_compared": 213,
+  "foreign_keys": 38,
+  "foreign_keys_untrusted": 0,
+  "seconds": 62
+}

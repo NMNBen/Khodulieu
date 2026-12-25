@@ -1,0 +1,2 @@
+# Giữ nguyên từng byte của dữ liệu gốc để mã SHA-256 không đổi khi clone
+data/raw/** -text

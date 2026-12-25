@@ -1,0 +1,211 @@
+{
+  "dataset": "PKDD'99 Financial (dữ liệu thật đã ẩn danh của một ngân hàng Séc, 1993–1998)",
+  "original_source": "https://relational.fel.cvut.cz/dataset/Financial",
+  "csv_mirror": "https://github.com/Kusainov/czech-banking-fin-analysis",
+  "last_batch": {
+    "mode": "FULL",
+    "from": 19930101,
+    "to": 19981231
+  },
+  "source_rows": {
+    "account.csv": 4500,
+    "card.csv": 892,
+    "client.csv": 5369,
+    "disp.csv": 5369,
+    "district.csv": 77,
+    "loan.csv": 682,
+    "order.csv": 6471,
+    "trans.csv": 1056320
+  },
+  "warehouse_rows": {
+    "source_registry": 8,
+    "etl_batch": 1,
+    "etl_step_log": 14,
+    "dq_result": 22,
+    "meta_column": 160,
+    "stg_account": 4500,
+    "stg_card": 892,
+    "stg_client": 5369,
+    "stg_disp": 5369,
+    "stg_district": 77,
+    "stg_loan": 682,
+    "stg_order": 6471,
+    "stg_trans": 1056320,
+    "dim_date": 2191,
+    "dim_district": 154,
+    "dim_client": 5369,
+    "dim_account": 4500,
+    "bridge_account_client": 5369,
+    "dim_transaction_category": 17,
+    "dim_loan_status": 4,
+    "fact_transaction": 1056320,
+    "fact_account_month": 185615,
+    "fact_account_journey": 4500,
+    "fact_loan": 682,
+    "fact_standing_order": 6471,
+    "fact_card_issue": 892,
+    "agg_month_district_category": 61619,
+    "mart_customer_360": 4500
+  },
+  "transaction_credit_czk": 3227472424.5,
+  "transaction_debit_czk": 3030321135.8,
+  "loan_principal_czk": 103261740.0,
+  "quality": [
+    {
+      "id": "C1",
+      "rule": "Mọi giao dịch trong staging đều có trong fact_transaction",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "C2",
+      "rule": "Mọi khoản vay đều có trong fact_loan",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "C3",
+      "rule": "Mọi thẻ đều có trong fact_card_issue",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "C4",
+      "rule": "Mọi tài khoản đã mở đều có trong dim_account",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "C5",
+      "rule": "Lịch dim_date liên tục, không thiếu ngày",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "U1",
+      "rule": "Mỗi tài khoản có đúng một chủ sở hữu",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "U2",
+      "rule": "Mỗi quận/huyện có đúng một phiên bản hiện hành",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "V1",
+      "rule": "Ngày sinh giải mã được thành ngày có thật",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "V2",
+      "rule": "Mọi mã giao dịch, chu kỳ, vùng đều có nhãn tiếng Việt",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "R1",
+      "rule": "Không có khóa ngoại mồ côi",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "R2",
+      "rule": "Fact trỏ đúng phiên bản SCD2 theo ngày giao dịch",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "N1",
+      "rule": "Tiền vào + tiền ra = giá trị ở từng giao dịch",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "N2",
+      "rule": "Tổng của snapshot tháng khớp tổng của fact chi tiết",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "N3",
+      "rule": "Tổng của bảng tổng hợp khớp tổng của fact chi tiết",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "N4",
+      "rule": "Số dư cuối tháng lệch lũy kế dòng tiền không quá 5 CZK",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "N5",
+      "rule": "Tiền gốc vay = trả hằng tháng × kỳ hạn",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "N6",
+      "rule": "Không có giao dịch, khoản vay, thẻ trước ngày mở tài khoản",
+      "severity": "ERROR",
+      "failed": 0,
+      "status": "PASS"
+    },
+    {
+      "id": "I1",
+      "rule": "Giao dịch có số dư âm",
+      "severity": "INFO",
+      "failed": 2999,
+      "status": "NOTE"
+    },
+    {
+      "id": "I2",
+      "rule": "Giao dịch có giá trị bằng 0",
+      "severity": "INFO",
+      "failed": 14,
+      "status": "NOTE"
+    },
+    {
+      "id": "I3",
+      "rule": "Giao dịch không có ngân hàng đối ứng",
+      "severity": "INFO",
+      "failed": 782812,
+      "status": "NOTE"
+    },
+    {
+      "id": "I4",
+      "rule": "Quận/huyện thiếu số liệu 1995 (nguồn ghi '?')",
+      "severity": "INFO",
+      "failed": 1,
+      "status": "NOTE"
+    },
+    {
+      "id": "I5",
+      "rule": "Giao dịch mang mã loại VYBER ở cột type",
+      "severity": "INFO",
+      "failed": 16666,
+      "status": "NOTE"
+    }
+  ],
+  "build_seconds": 20.78,
+  "warehouse_bytes": 144130048
+}

@@ -1,0 +1,19 @@
+{
+  "question": "Số giao dịch và tiền vào theo năm × vùng (48 ô)",
+  "runs": 5,
+  "sqlite": "3.45.3",
+  "results": [
+    {
+      "approach": "Bảng nguồn (staging)",
+      "median_ms": 1975.7
+    },
+    {
+      "approach": "Mô hình sao (fact chi tiết)",
+      "median_ms": 1000.2
+    },
+    {
+      "approach": "Bảng tổng hợp (data mart)",
+      "median_ms": 106.4
+    }
+  ]
+}
