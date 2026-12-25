@@ -59,3 +59,18 @@ SELECT g.region_name AS vung, CASE g.is_current WHEN 1 THEN '1996' ELSE '1995' E
        ROUND(1000.0*SUM(g.crime_count)/SUM(CASE WHEN g.crime_count IS NOT NULL THEN g.population END),1) AS toi_pham_tren_1000_dan,
        ROUND(AVG(g.unemployment_rate),2) AS that_nghiep_bq_pct
 FROM dim_district g GROUP BY 1,2 ORDER BY 1,2;
+
+-- [A10] Học máy: tỷ lệ nợ xấu thực tế theo nhóm điểm rủi ro của mô hình.
+SELECT r.risk_band AS nhom_rui_ro, COUNT(*) AS khoan_vay, SUM(s.is_bad) AS no_xau,
+       ROUND(100.0*AVG(s.is_bad),1) AS ty_le_no_xau_pct, ROUND(SUM(l.principal_cents)/1e8,1) AS tien_goc_trieu
+FROM ml_loan_score r JOIN fact_loan l USING(loan_id) JOIN dim_loan_status s USING(loan_status_key)
+GROUP BY r.risk_band ORDER BY ty_le_no_xau_pct DESC;
+
+-- [A11] Học máy: hồ sơ của từng cụm khách hàng. Tuổi, thẻ và khoản vay không tham gia phân cụm.
+SELECT c.cluster_name AS cum, COUNT(*) AS tai_khoan,
+       ROUND(AVG(m.avg_monthly_credit_cents)/100.0) AS tien_vao_thang_czk, ROUND(AVG(m.avg_balance_cents)/100.0) AS so_du_bq_czk,
+       ROUND(AVG(c.tx_per_month),1) AS giao_dich_thang, ROUND(100.0*AVG(c.cash_share),1) AS tien_mat_pct,
+       ROUND(AVG(1998-k.birth_year),1) AS tuoi_bq, ROUND(100.0*AVG(m.has_card),1) AS co_the_pct,
+       ROUND(100.0*AVG(m.has_loan),1) AS co_vay_pct, ROUND(100.0*AVG(m.has_order),1) AS co_lenh_dinh_ky_pct
+FROM ml_customer_segment c JOIN mart_customer_360 m USING(account_key) JOIN dim_client k ON k.client_key=m.client_key
+GROUP BY c.cluster_id, c.cluster_name ORDER BY c.cluster_id;

@@ -2,10 +2,10 @@
   "database": "CzechBankDW",
   "version": "16.0.1000.6",
   "edition": "Express Edition (64-bit)",
-  "tables": 28,
-  "rows": 2418088,
-  "columns_compared": 213,
-  "foreign_keys": 38,
+  "tables": 34,
+  "rows": 2424026,
+  "columns_compared": 257,
+  "foreign_keys": 43,
   "foreign_keys_untrusted": 0,
-  "seconds": 62
+  "seconds": 73
 }

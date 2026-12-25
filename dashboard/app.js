@@ -130,7 +130,7 @@ function lines({ labels, series, fmt, every, height = 270 }) {
     };
     const off = () => { cross.setAttribute('visibility', 'hidden'); hideTip(); };
     svg.append(cross, s('rect', {
-      x: L, y: T, width: Math.max(0, w - L - R), height: H - T - B, fill: 'transparent', tabindex: 0, 'aria-label': 'Dùng phím trái, phải để xem từng tháng',
+      x: L, y: T, width: Math.max(0, w - L - R), height: H - T - B, fill: 'transparent', tabindex: 0, 'aria-label': 'Dùng phím trái, phải để xem từng điểm',
       onpointermove: e => { const p = (e.clientX - svg.getBoundingClientRect().left - L) / (w - L - R); at = Math.max(0, Math.min(labels.length - 1, Math.round(p * (labels.length - 1)))); focus(e); },
       onpointerleave: off, onblur: off, onfocus: focus,
       onkeydown: e => { const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (k) { e.preventDefault(); at = Math.max(0, Math.min(labels.length - 1, at + k)); focus(e); } }
@@ -336,6 +336,51 @@ function pageCredit() {
   ];
 }
 
+// ---------- Học máy ----------
+const ml = { share: 20 };
+const scored = zip(DATA.ml.scores).map(([id, score, band, bad, principal, year, region]) => ({ id, score, band, bad, principal, year, region }));
+function pageML() {
+  const M = DATA.ml, info = M.info.risk, n = scored.length, allBad = sum(scored.map(x => x.bad)), base = allBad / n;
+  const caught = share => { const top = scored.slice(0, Math.round(n * share / 100)); return { n: top.length, bad: sum(top.map(x => x.bad)) }; };
+  const names = [...new Set(M.metrics.map(x => x.model_name))], cv = names.map(k => M.metrics.find(x => x.model_name === k && x.roc_auc_std != null)), later = names.map(k => M.metrics.find(x => x.model_name === k && x.roc_auc_std == null));
+  const best = cv.find(x => x.is_selected), shortName = k => k.replace('Quy tắc: từng âm số dư', 'Quy tắc âm số dư');
+  const bands = ['Cao', 'Trung bình', 'Thấp'].map(label => { const g = scored.filter(x => x.band === label), bad = sum(g.map(x => x.bad)); return { label, n: g.length, bad, value: bad / g.length }; });
+  const steps = Array.from({ length: 21 }, (_, i) => i * 5), pick = caught(ml.share), top = M.importance.slice(0, 8), seg = M.segments;
+  const RATE = Object.assign(v => pct(v), { tick: v => int(v * 100) + '%' }), AUC = Object.assign(v => nf(2).format(v), { tick: v => nf(1).format(v) }), P = v => nf(0).format(v) + '%';
+  const most = k => seg.reduce((a, b) => b[k] > a[k] ? b : a);
+  const chosen = M.clusters.find(x => x.is_selected);
+  return [
+    h('div', { class: 'tiles' }, plain('ROC-AUC', nf(2).format(best.roc_auc), `${best.model_name}, ngẫu nhiên là 0,50`), plain('PR-AUC', nf(2).format(best.pr_auc), `ngẫu nhiên là ${nf(2).format(base)}`),
+      plain('Nợ xấu nằm trong 20% điểm cao nhất', pct(caught(20).bad / allBad), `${caught(20).bad} trên ${allBad} khoản nợ xấu`), plain('Cụm khách hàng', String(seg.length), `${int(sum(seg.map(x => x.n)))} tài khoản, K-means`)),
+    h('div', { class: 'grid' },
+      card('w7', 'Rà soát theo điểm rủi ro bắt được bao nhiêu nợ xấu', 'Trục ngang: phần khoản vay được rà soát, từ điểm cao xuống thấp. Trục dọc: phần trăm nợ xấu bắt được.', [legend([['Theo mô hình', 'var(--s1)'], ['Chọn ngẫu nhiên', 'var(--ink2)']], true), lines({
+        labels: steps.map(x => `Rà soát ${x}% khoản vay`), fmt: P, every: (i, text) => i % 4 === 0 && (text ? `${i * 5}%` : true),
+        series: [{ name: 'Theo mô hình', color: 'var(--s1)', values: steps.map(x => 100 * caught(x).bad / allBad) }, { name: 'Chọn ngẫu nhiên', color: 'var(--ink2)', values: steps }]
+      })], () => ({ head: ['Rà soát', 'Khoản vay', 'Nợ xấu bắt được', 'Tỷ lệ bắt được'], rows: steps.slice(1).map(x => { const c = caught(x); return [x + '%', int(c.n), int(c.bad), pct(c.bad / allBad)]; }) })),
+      card('w5', 'Nếu chỉ đủ người rà soát một phần hồ sơ', 'Chọn tỷ lệ hồ sơ ngân hàng có thể xem kỹ.', [
+        h('div', { class: 'tabs', role: 'group', 'aria-label': 'Tỷ lệ hồ sơ rà soát' }, [10, 20, 30, 50].map(x => h('button', { type: 'button', 'aria-pressed': String(x === ml.share), onclick: () => { ml.share = x; keepScroll(); } }, x + '%'))),
+        h('ul', { class: 'facts' }, [
+          [`Bắt được ${pick.bad} trên ${allBad} khoản nợ xấu`, `Rà soát ${int(pick.n)} khoản vay có điểm cao nhất, bắt được ${pct(pick.bad / allBad)} nợ xấu.`],
+          [`${pct(pick.bad / pick.n)} hồ sơ được rà soát là nợ xấu`, `Tỷ lệ chung là ${pct(base)}, tức cao gấp ${nf(1).format(pick.bad / pick.n / base)} lần.`],
+          [`Chọn ngẫu nhiên chỉ bắt được khoảng ${int(pick.n * base)} khoản`, 'Với cùng số hồ sơ phải xem.'],
+          ['Điểm dùng để xếp hạng, không phải xác suất', 'Mỗi khoản vay được chấm bởi các mô hình chưa từng học trên chính nó.']].map(([a, b]) => h('li', {}, h('b', {}, a), h('span', {}, b))))]),
+      card('w7', 'So sánh mô hình bằng PR-AUC', `Càng cao càng tốt. Kiểm định chéo: ${info.folds} phần, lặp ${info.repeats} lần. Theo thời gian: học trước 1997, kiểm tra trên 1997–1998.`, [legend([['Kiểm định chéo', 'var(--s1)'], ['Theo thời gian', 'var(--s3)']]), columns({
+        labels: names.map(shortName), fmt: AUC, series: [{ name: 'Kiểm định chéo', color: 'var(--s1)', values: cv.map(x => x.pr_auc) }, { name: 'Theo thời gian', color: 'var(--s3)', values: later.map(x => x.pr_auc) }],
+        tipRows: i => [['ROC-AUC kiểm định chéo', nf(2).format(cv[i].roc_auc)], ['ROC-AUC theo thời gian', nf(2).format(later[i].roc_auc)], ...(cv[i].is_selected ? [['mô hình được chọn', '✓']] : [])]
+      })], () => ({ head: ['Mô hình', 'PR-AUC kiểm định chéo', 'ROC-AUC kiểm định chéo', 'PR-AUC theo thời gian', 'ROC-AUC theo thời gian'], rows: names.map((k, i) => [k + (cv[i].is_selected ? ' (được chọn)' : ''), `${nf(2).format(cv[i].pr_auc)} ± ${nf(2).format(cv[i].pr_auc_std)}`, `${nf(2).format(cv[i].roc_auc)} ± ${nf(2).format(cv[i].roc_auc_std)}`, nf(2).format(later[i].pr_auc), nf(2).format(later[i].roc_auc)]) })),
+      card('w5', 'Đặc trưng quan trọng nhất', 'Mức giảm PR-AUC khi xáo trộn từng đặc trưng. Lịch sử số dư quan trọng hơn quy mô khoản vay.', bars({ rows: top.map(([label, value, sd]) => ({ label, value: Math.max(0, value), more: [['Độ lệch chuẩn', nf(3).format(sd)]] })), fmt: v => nf(3).format(v), name: 'Mức giảm PR-AUC', labelWidth: 158 }),
+        () => ({ head: ['Đặc trưng', 'Mức giảm PR-AUC', 'Độ lệch chuẩn'], rows: M.importance.map(([a, b, c]) => [a, nf(3).format(b), nf(3).format(c)]) })),
+      card('w5', 'Tỷ lệ nợ xấu thực tế theo nhóm điểm', 'Cao: 20% điểm cao nhất. Trung bình: 30% tiếp theo. Thấp: còn lại.', columns({ height: 400, labels: bands.map(x => x.label), fmt: RATE, valueLabels: true, series: [{ name: 'Tỷ lệ nợ xấu', color: 'var(--s2)', values: bands.map(x => x.value) }], tipRows: i => [['Khoản vay', int(bands[i].n)], ['Nợ xấu', int(bands[i].bad)]] }),
+        () => ({ head: ['Nhóm điểm', 'Khoản vay', 'Nợ xấu', 'Tỷ lệ nợ xấu'], rows: bands.map(x => [x.label, int(x.n), int(x.bad), pct(x.value)]) })),
+      card('w7', 'Khoản vay có điểm rủi ro cao nhất', '50 khoản đầu bảng, đối chiếu với kết quả trả nợ thực tế. Cuộn xuống để thấy các trường hợp mô hình đoán sai.', tableOf({ head: ['Hạng', 'Mã vay', 'Năm', 'Vùng', 'Tiền gốc (CZK)', 'Điểm (0–100)', 'Thực tế'], rows: scored.slice(0, 50).map((x, i) => [String(i + 1), String(x.id), String(x.year), x.region, int(x.principal), int(100 * x.score), h('span', { class: 'badge ' + (x.bad ? 'FAIL' : 'PASS') }, x.bad ? '✕ Nợ xấu' : '✓ Trả tốt')]) })),
+      card('w5', 'Bốn cụm khách hàng', `Phân cụm theo tiền vào, số dư, tần suất giao dịch và tỷ trọng tiền mặt. Silhouette ${nf(2).format(chosen.silhouette)}: các cụm chuyển tiếp dần, không tách hẳn.`, [bars({ rows: seg.map(x => ({ label: x.name, value: x.n, more: [['Tiền vào mỗi tháng', czk(x.credit)], ['Tuổi bình quân', nf(0).format(x.age)]] })), fmt: int, name: 'Tài khoản', labelWidth: 138 }), h('ul', { class: 'facts', style: 'margin-top:16px' }, [[`${most('card').name} dùng thẻ nhiều nhất`, `${pct(most('card').card)} tài khoản đã có thẻ.`], [`${most('negative').name} dễ âm số dư nhất`, `${pct(most('negative').negative)} tài khoản từng có số dư âm.`]].map(([a, b]) => h('li', {}, h('b', {}, a), h('span', {}, b))))],
+        () => ({ head: ['Số cụm thử', 'Silhouette', 'Độ ổn định'], rows: M.clusters.map(x => [x.cluster_count + (x.is_selected ? ' (được chọn)' : ''), nf(2).format(x.silhouette), nf(2).format(x.stability)]) })),
+      card('w7', 'Sản phẩm đang dùng theo cụm', 'Thẻ, khoản vay và lệnh định kỳ không tham gia phân cụm, nhưng khác nhau rõ giữa các cụm.', [legend([['Có thẻ', 'var(--s1)'], ['Có khoản vay', 'var(--s2)'], ['Có lệnh định kỳ', 'var(--s3)']]), columns({ labels: seg.map(x => x.name), fmt: RATE, series: [['Có thẻ', 'card', 1], ['Có khoản vay', 'loan', 2], ['Có lệnh định kỳ', 'standing', 3]].map(([name, k, c]) => ({ name, color: `var(--s${c})`, values: seg.map(x => x[k]) })) })],
+        () => ({ head: ['Cụm', 'Có thẻ', 'Có khoản vay', 'Có lệnh định kỳ'], rows: seg.map(x => [x.name, pct(x.card), pct(x.loan), pct(x.standing)]) })),
+      card('w12', 'Hồ sơ từng cụm', 'Giá trị bình quân của mỗi cụm. Tuổi tính tại cuối năm 1998.', tableOf({ head: ['Cụm', 'Tài khoản', 'Tiền vào/tháng (CZK)', 'Số dư bình quân (CZK)', 'Giao dịch/tháng', 'Tỷ trọng tiền mặt', 'Tuổi', 'Từng âm số dư'], rows: seg.map(x => [x.name, int(x.n), int(x.credit), int(x.balance), nf(1).format(x.tx), pct(x.cash), nf(1).format(x.age), pct(x.negative)]) })))
+  ];
+}
+
 // ---------- Khám phá OLAP ----------
 const qOf = m => Math.floor(m / 3);
 const LEVELS = {
@@ -446,7 +491,7 @@ function pageWarehouse() {
   return [
     h('div', { class: 'tiles' }, plain('Dòng dữ liệu nguồn', int(sum(DATA.sources.map(x => x.row_count))), `${DATA.sources.length} tệp CSV`), plain('Bảng fact và dimension', `${Object.keys(FACTS).length} và ${Object.keys(T).filter(t => t.startsWith('dim_')).length}`, 'cùng 1 bảng cầu nối'), plain('Kiểm tra chất lượng', `${passed}/${checks}`, 'quy tắc bắt buộc đạt'), plain('Thời gian ETL', nf(1).format(DATA.batch.seconds) + ' giây', `lần nạp ${DATA.batch.finished_at}`), plain('Dung lượng kho', nf(1).format(DATA.bytes / 2 ** 20) + ' MiB', 'SQLite')),
     h('div', { class: 'grid' },
-      card('w12', 'Luồng dữ liệu', null, h('div', { class: 'flow' }, [['Nguồn', '8 tệp CSV, có mã băm SHA-256'], ['Staging', '8 bảng, giữ nguyên chuỗi gốc'], ['Dimension và fact', 'Khóa thay thế, SCD Type 2, 3 kiểu fact'], ['Data mart', 'Bảng tổng hợp và hồ sơ khách hàng 360'], ['Phân tích', 'Dashboard, OLAP, SQL, báo cáo']].map(([a, b]) => h('div', {}, h('b', {}, a), h('span', {}, b))))),
+      card('w12', 'Luồng dữ liệu', null, h('div', { class: 'flow' }, [['Nguồn', '8 tệp CSV, có mã băm SHA-256'], ['Staging', '8 bảng, giữ nguyên chuỗi gốc'], ['Dimension và fact', 'Khóa thay thế, SCD Type 2, 3 kiểu fact'], ['Data mart', 'Bảng tổng hợp, khách hàng 360, đặc trưng học máy'], ['Phân tích', 'Dashboard, OLAP, học máy, báo cáo']].map(([a, b]) => h('div', {}, h('b', {}, a), h('span', {}, b))))),
       card('w12', 'Lược đồ chòm sao sự kiện', 'Sáu bảng fact dùng chung các dimension. Chọn một fact để xem hình sao của nó, bấm vào bảng để xem từ điển cột bên dưới.', starSchema()),
       h('section', { class: 'card w12' }, h('div', { class: 'card-head' }, h('div', {}, h('h2', {}, `Từ điển dữ liệu: ${view.table}`), h('p', { class: 'desc' }, `${int(T[view.table].rows)} dòng`)), h('label', { class: 'pick' }, 'Bảng', h('select', { onchange: e => { view.table = e.target.value; keepScroll(); } }, Object.keys(T).filter(t => T[t].columns.length).map(t => h('option', { value: t, selected: t === view.table }, t))))),
         h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Cột', 'Kiểu', 'Ý nghĩa'].map(t => h('th', { scope: 'col' }, t)))), h('tbody', {}, T[view.table].columns.map(([c, k, d]) => h('tr', {}, h('th', { scope: 'row' }, h('code', {}, c)), h('td', {}, k), h('td', {}, d))))))),
@@ -464,6 +509,7 @@ const PAGES = {
   'dong-tien': ['Dòng tiền', 'Tiền vào, tiền ra theo thời gian, mục đích và địa bàn', pageCash, 'M3 17l6-6 4 4 8-8M15 7h6v6'],
   'khach-hang': ['Khách hàng', 'Chủ tài khoản và mức sở hữu sản phẩm', pageCustomers, 'M16 20v-2a4 4 0 0 0-8 0v2M12 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M21 20v-1.5a3.5 3.5 0 0 0-3-3.4M3 20v-1.5a3.5 3.5 0 0 1 3-3.4'],
   'tin-dung': ['Tín dụng và thẻ', 'Khoản vay, nợ xấu và phát hành thẻ', pageCredit, 'M3 6h18v12H3zM3 10h18M7 15h4'],
+  'hoc-may': ['Học máy', 'Dự báo nợ xấu và phân cụm khách hàng, trên toàn bộ dữ liệu', pageML, 'M4 6a2.5 2.5 0 1 0 5 0 2.5 2.5 0 0 0-5 0M4 18a2.5 2.5 0 1 0 5 0 2.5 2.5 0 0 0-5 0M15 12a2.5 2.5 0 1 0 5 0 2.5 2.5 0 0 0-5 0M9 7.2l6 3.6M9 16.8l6-3.6'],
   'olap': ['Khám phá OLAP', 'Khoan xuống, cuộn lên, cắt lát và xoay khối dữ liệu', pageOlap, 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5'],
   'kho-du-lieu': ['Kho dữ liệu', 'Lược đồ, chất lượng và quá trình nạp', pageWarehouse, 'M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3']
 };
@@ -474,7 +520,7 @@ function render() {
   document.title = `${title} | Kho dữ liệu ngân hàng`;
   $('title').textContent = title; $('subtitle').textContent = sub;
   for (const a of $('nav').children) a.hash === '#' + id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
-  $('filters').hidden = id === 'kho-du-lieu';
+  $('filters').hidden = id === 'kho-du-lieu' || id === 'hoc-may';
   for (const b of $('years').children) b.setAttribute('aria-pressed', String(b.value === String(state.year ?? '')));
   $('region').value = state.region ?? '';
   $('reset').disabled = state.year == null && state.region == null && !(id === 'olap' && Object.keys(olap.slices).length);

@@ -33,6 +33,9 @@ def main():
     pos = {d[0]: i for i, d in enumerate(districts)}
     assert [pos[i] for i in range(1, 78)] == list(range(77))  # chỉ số quận/huyện = district_id - 1
 
+    if not rows("SELECT 1 FROM ml_loan_score LIMIT 1"):
+        raise SystemExit("Kho chưa có kết quả học máy. Hãy chạy python ml/train.py trước.")
+
     tables = [r[0] for r in rows("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
     descriptions = {}
     for table, column, kind, text in rows("SELECT * FROM meta_column ORDER BY rowid"):
@@ -59,6 +62,21 @@ def main():
         "loanStatus": dict(rows("SELECT status_code,status_name FROM dim_loan_status")),
         "cards": columns(f"""SELECT {MONTH.format('(k.date_key/100)')},g.district_id-1,k.card_type
             FROM fact_card_issue k JOIN dim_district g ON g.district_key=k.branch_district_key"""),
+        "ml": {
+            "info": json.loads((ROOT / "qa" / "ml_summary.json").read_text(encoding="utf-8")),
+            "metrics": dicts("SELECT * FROM ml_model_metric ORDER BY rowid"),
+            "importance": rows("SELECT feature_label,importance,importance_std FROM ml_feature_importance ORDER BY importance DESC"),
+            "clusters": dicts("SELECT * FROM ml_cluster_choice ORDER BY cluster_count"),
+            # Khoản vay xếp theo hạng rủi ro, 1 là rủi ro nhất
+            "scores": columns("""SELECT r.loan_id,r.risk_score,r.risk_band,f.is_bad,f.principal_cents/100,f.date_key/10000,g.region_name
+                FROM ml_loan_score r JOIN mart_loan_features f USING(loan_id) JOIN fact_loan l USING(loan_id)
+                JOIN dim_district g ON g.district_key=l.branch_district_key ORDER BY r.risk_rank"""),
+            "segments": dicts("""SELECT s.cluster_name AS name,COUNT(*) AS n,AVG(m.avg_monthly_credit_cents)/100 AS credit,AVG(m.avg_balance_cents)/100 AS balance,
+                AVG(s.tx_per_month) AS tx,AVG(s.cash_share) AS cash,AVG(1998-c.birth_year) AS age,AVG(m.has_card) AS card,AVG(m.has_loan) AS loan,
+                AVG(m.has_order) AS standing,AVG(m.ever_negative) AS negative
+                FROM ml_customer_segment s JOIN mart_customer_360 m USING(account_key) JOIN dim_client c ON c.client_key=m.client_key
+                GROUP BY s.cluster_id ORDER BY s.cluster_id"""),
+        },
         "sources": dicts("SELECT file_name,row_count,sha256 FROM source_registry ORDER BY row_count DESC"),
         "tables": {t: {"rows": rows(f"SELECT COUNT(*) FROM {t}")[0][0], "columns": descriptions.get(t, []),
                        "fks": sorted({(r[3], r[2]) for r in rows(f"PRAGMA foreign_key_list({t})")})} for t in tables},

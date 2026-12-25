@@ -42,6 +42,11 @@ ALTER TABLE fact_card_issue WITH CHECK ADD CONSTRAINT fk_fact_card_issue_branch_
 ALTER TABLE agg_month_district_category WITH CHECK ADD CONSTRAINT fk_agg_month_district_category_category_key FOREIGN KEY (category_key) REFERENCES dim_transaction_category(category_key);
 ALTER TABLE mart_customer_360 WITH CHECK ADD CONSTRAINT fk_mart_customer_360_account_key FOREIGN KEY (account_key) REFERENCES dim_account(account_key);
 ALTER TABLE mart_customer_360 WITH CHECK ADD CONSTRAINT fk_mart_customer_360_client_key FOREIGN KEY (client_key) REFERENCES dim_client(client_key);
+ALTER TABLE mart_loan_features WITH CHECK ADD CONSTRAINT fk_mart_loan_features_loan_id FOREIGN KEY (loan_id) REFERENCES fact_loan(loan_id);
+ALTER TABLE mart_loan_features WITH CHECK ADD CONSTRAINT fk_mart_loan_features_account_key FOREIGN KEY (account_key) REFERENCES dim_account(account_key);
+ALTER TABLE mart_loan_features WITH CHECK ADD CONSTRAINT fk_mart_loan_features_date_key FOREIGN KEY (date_key) REFERENCES dim_date(date_key);
+ALTER TABLE ml_loan_score WITH CHECK ADD CONSTRAINT fk_ml_loan_score_loan_id FOREIGN KEY (loan_id) REFERENCES fact_loan(loan_id);
+ALTER TABLE ml_customer_segment WITH CHECK ADD CONSTRAINT fk_ml_customer_segment_account_key FOREIGN KEY (account_key) REFERENCES dim_account(account_key);
 GO
 
 -- Chỉ mục hỗ trợ tra cứu theo tài khoản và theo tháng

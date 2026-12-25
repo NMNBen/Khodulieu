@@ -225,6 +225,7 @@ def main() -> None:
         QA.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     if summary:
         print(f"Hoàn tất {args.db.name}: {summary['build_seconds']} giây, {summary['warehouse_bytes'] / 2**20:.1f} MiB")
+        print("Bước tiếp theo: python ml/train.py để tạo lại kết quả học máy")
 
 
 if __name__ == "__main__":

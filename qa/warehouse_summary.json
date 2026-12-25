@@ -22,7 +22,7 @@
     "etl_batch": 1,
     "etl_step_log": 14,
     "dq_result": 22,
-    "meta_column": 160,
+    "meta_column": 204,
     "stg_account": 4500,
     "stg_card": 892,
     "stg_client": 5369,
@@ -45,7 +45,13 @@
     "fact_standing_order": 6471,
     "fact_card_issue": 892,
     "agg_month_district_category": 61619,
-    "mart_customer_360": 4500
+    "mart_customer_360": 4500,
+    "mart_loan_features": 682,
+    "ml_model_metric": 0,
+    "ml_feature_importance": 0,
+    "ml_loan_score": 0,
+    "ml_cluster_choice": 0,
+    "ml_customer_segment": 0
   },
   "transaction_credit_czk": 3227472424.5,
   "transaction_debit_czk": 3030321135.8,
@@ -206,6 +212,6 @@
       "status": "NOTE"
     }
   ],
-  "build_seconds": 20.78,
-  "warehouse_bytes": 144130048
+  "build_seconds": 29.99,
+  "warehouse_bytes": 144236544
 }

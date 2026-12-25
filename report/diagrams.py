@@ -74,8 +74,8 @@ def arrow(ax, a, b, color=GRAY):
 def architecture():
     fig, ax = canvas(120, 61)
     parts = [("Nguồn", ["8 tệp CSV", "PKDD’99 Financial", "1.079.680 dòng"]), ("Staging", ["8 bảng stg_*", "giữ nguyên chuỗi gốc", "phục vụ đối chiếu"]),
-             ("Kho chi tiết", ["6 dimension, 1 bridge", "6 bảng fact", "khóa thay thế, SCD2"]), ("Data mart", ["bảng tổng hợp OLAP", "hồ sơ khách hàng 360", "phân khúc số dư"]),
-             ("Phân tích", ["dashboard 6 trang", "truy vấn OLAP, SQL", "báo cáo"])]
+             ("Kho chi tiết", ["6 dimension, 1 bridge", "6 bảng fact", "khóa thay thế, SCD2"]), ("Data mart", ["bảng tổng hợp OLAP", "hồ sơ khách hàng 360", "đặc trưng học máy"]),
+             ("Phân tích", ["dashboard 7 trang", "truy vấn OLAP", "học máy"])]
     for i, (title, lines) in enumerate(parts):
         block(ax, 2 + 24 * i, 4, 20, 18, title, lines)
         if i:
@@ -83,7 +83,7 @@ def architecture():
     block(ax, 2, 29, 116, 11, "Metadata và kiểm soát", ["mã băm nguồn  ·  nhật ký ETL  ·  watermark  ·  22 quy tắc chất lượng  ·  từ điển dữ liệu"], fill="#f3f4f6", edge="#9aa7b8")
     for i in range(1, 4):
         ax.plot([12 + 24 * i] * 2, [22, 29], color="#9aa7b8", lw=1, ls=(0, (4, 3)))
-    block(ax, 2, 48, 116, 11, "Bản triển khai trên SQL Server", ["cơ sở dữ liệu CzechBankDW  ·  đủ 28 bảng  ·  khóa ngoại đầy đủ  ·  columnstore  ·  truy vấn T-SQL"])
+    block(ax, 2, 48, 116, 11, "Bản triển khai trên SQL Server", ["cơ sở dữ liệu CzechBankDW  ·  đủ 34 bảng  ·  khóa ngoại đầy đủ  ·  columnstore  ·  truy vấn T-SQL"])
     arrow(ax, (60, 40), (60, 48))
     ax.text(61.5, 44, "chuyển bằng bcp, đối chiếu từng cột", size=9, va="center", color=GRAY)
     save(fig, "architecture")

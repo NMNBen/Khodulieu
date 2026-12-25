@@ -29,6 +29,8 @@ COMPARE = {
                             "FROM fact_account_journey JOIN dim_account USING(account_key) ORDER BY 1",
     "agg": "SELECT year_month,district_id,tx_type,operation,k_symbol,tx_count,amount_cents FROM agg_month_district_category "
            "JOIN dim_transaction_category USING(category_key) ORDER BY 1,2,3,4,5",
+    "mart_loan_features": "SELECT loan_id,date_key,tx_per_month,avg_monthly_credit_cents,balance_cents,min_balance_cents,avg_balance_cents,"
+                          "negative_tx_count,has_card,unemployment_rate,is_bad FROM mart_loan_features ORDER BY 1",
 }
 
 

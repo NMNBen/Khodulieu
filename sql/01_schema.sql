@@ -255,3 +255,65 @@ CREATE TABLE mart_customer_360 (
     has_order INTEGER NOT NULL,          -- 1 nếu tài khoản có lệnh định kỳ
     value_segment TEXT NOT NULL          -- Phân khúc theo tứ phân vị số dư bình quân
 );
+
+-- ---------- LỚP HỌC MÁY ----------
+-- Đặc trưng dự báo nợ xấu, do ETL dựng. Hạt: một khoản vay.
+-- Chỉ dùng dữ liệu phát sinh TRƯỚC ngày vay để mô hình không "nhìn thấy tương lai".
+CREATE TABLE mart_loan_features (
+    loan_id INTEGER PRIMARY KEY REFERENCES fact_loan(loan_id), -- Khoản vay
+    account_key INTEGER NOT NULL REFERENCES dim_account(account_key), -- Tài khoản
+    date_key INTEGER NOT NULL REFERENCES dim_date(date_key), -- Ngày vay, cũng là mốc chốt đặc trưng
+    principal_cents INTEGER NOT NULL,    -- Tiền gốc
+    duration_months INTEGER NOT NULL,    -- Kỳ hạn (tháng)
+    monthly_payment_cents INTEGER NOT NULL, -- Tiền trả hằng tháng
+    account_age_days INTEGER NOT NULL,   -- Số ngày từ khi mở tài khoản đến ngày vay
+    owner_age INTEGER NOT NULL,          -- Tuổi chủ tài khoản trong năm vay
+    tx_per_month REAL NOT NULL,          -- Số giao dịch bình quân tháng trước ngày vay
+    avg_monthly_credit_cents INTEGER NOT NULL, -- Tiền vào bình quân tháng trước ngày vay
+    avg_monthly_debit_cents INTEGER NOT NULL, -- Tiền ra bình quân tháng trước ngày vay
+    balance_cents INTEGER NOT NULL,      -- Số dư ngay trước ngày vay, bằng lũy kế tiền vào trừ tiền ra
+    min_balance_cents INTEGER NOT NULL,  -- Số dư thấp nhất trước ngày vay
+    avg_balance_cents INTEGER NOT NULL,  -- Số dư cuối tháng bình quân trước ngày vay
+    negative_tx_count INTEGER NOT NULL,  -- Số giao dịch để lại số dư âm trước ngày vay
+    payment_to_income REAL NOT NULL,     -- Tiền trả hằng tháng chia cho tiền vào bình quân tháng
+    has_card INTEGER NOT NULL,           -- 1 nếu đã có thẻ trước ngày vay
+    unemployment_rate REAL,              -- Tỷ lệ thất nghiệp của địa bàn, đúng phiên bản SCD2 tại ngày vay
+    average_salary_czk INTEGER,          -- Lương bình quân của địa bàn
+    is_bad INTEGER NOT NULL CHECK (is_bad IN (0,1)) -- Nhãn cần dự báo: 1 nếu trạng thái B hoặc D
+);
+-- Năm bảng dưới đây do ml/train.py ghi; ETL chỉ tạo bảng trống.
+CREATE TABLE ml_model_metric (
+    model_name TEXT NOT NULL,            -- Mô hình
+    evaluation TEXT NOT NULL,            -- Cách đánh giá: Kiểm định chéo hoặc Theo thời gian
+    roc_auc REAL NOT NULL,               -- ROC-AUC, bình quân các lần chia nếu là kiểm định chéo
+    roc_auc_std REAL,                    -- Độ lệch chuẩn của ROC-AUC giữa các lần chia
+    pr_auc REAL NOT NULL,                -- PR-AUC (average precision)
+    pr_auc_std REAL,                     -- Độ lệch chuẩn của PR-AUC giữa các lần chia
+    is_selected INTEGER NOT NULL,        -- 1 nếu là mô hình được chọn để chấm điểm
+    PRIMARY KEY (model_name, evaluation)
+);
+CREATE TABLE ml_feature_importance (
+    feature_name TEXT PRIMARY KEY,       -- Tên cột đặc trưng trong mart_loan_features
+    feature_label TEXT NOT NULL,         -- Tên hiển thị tiếng Việt
+    importance REAL NOT NULL,            -- Mức giảm PR-AUC khi xáo trộn đặc trưng trên tập kiểm tra
+    importance_std REAL NOT NULL         -- Độ lệch chuẩn giữa các lần chia
+);
+CREATE TABLE ml_loan_score (
+    loan_id INTEGER PRIMARY KEY REFERENCES fact_loan(loan_id), -- Khoản vay
+    risk_score REAL NOT NULL,            -- Điểm rủi ro 0-1, do các mô hình chưa từng thấy khoản vay này chấm; dùng để xếp hạng, không phải xác suất
+    risk_rank INTEGER NOT NULL UNIQUE,   -- Thứ hạng, 1 là rủi ro nhất
+    risk_band TEXT NOT NULL CHECK (risk_band IN ('Cao','Trung bình','Thấp')) -- Cao: 20% đầu; Trung bình: 30% tiếp theo; Thấp: còn lại
+);
+CREATE TABLE ml_cluster_choice (
+    cluster_count INTEGER PRIMARY KEY,   -- Số cụm thử nghiệm
+    silhouette REAL NOT NULL,            -- Hệ số silhouette, càng cao các cụm càng tách biệt
+    stability REAL NOT NULL,             -- Độ ổn định: ARI bình quân khi học lại trên 80% dữ liệu
+    is_selected INTEGER NOT NULL         -- 1 nếu là số cụm được chọn
+);
+CREATE TABLE ml_customer_segment (
+    account_key INTEGER PRIMARY KEY REFERENCES dim_account(account_key), -- Tài khoản
+    cluster_id INTEGER NOT NULL,         -- Số thứ tự cụm
+    cluster_name TEXT NOT NULL,          -- Tên cụm
+    tx_per_month REAL NOT NULL,          -- Số giao dịch bình quân tháng
+    cash_share REAL NOT NULL             -- Tỷ trọng tiền mặt và rút thẻ trong tổng tiền ra
+);

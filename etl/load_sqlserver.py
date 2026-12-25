@@ -98,8 +98,10 @@ def table_checksum(server: str, table: str, types: dict[str, str]) -> list[str]:
     và tổng (cột số) hoặc tổng độ dài (cột chữ). Mỗi kho chỉ quét bảng một lượt."""
     lite, tsql = ["COUNT(*)"], ["COUNT_BIG(*)"]
     for column, kind in types.items():
-        if kind in ("int", "bigint", "decimal"):
-            a, b = f"ROUND(SUM({column})*100)", f"SUM(CAST({column} AS DECIMAL(38,2)))*100"
+        if kind in ("int", "bigint"):
+            a, b = f"SUM({column})", f"SUM(CAST({column} AS DECIMAL(38,0)))"
+        elif kind == "decimal":  # cột thập phân có tối đa 4 chữ số lẻ
+            a, b = f"ROUND(SUM({column})*10000)", f"SUM(CAST({column} AS DECIMAL(38,4)))*10000"
         elif kind == "nvarchar":
             a, b = f"SUM(LENGTH({column}))", f"SUM(CAST(DATALENGTH({column}) AS BIGINT))/2"
         elif kind in ("date", "datetime2"):

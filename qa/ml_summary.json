@@ -1,0 +1,29 @@
+{
+  "sklearn": "1.9.1",
+  "seed": 42,
+  "seconds": 44.7,
+  "risk": {
+    "loans": 682,
+    "bad_loans": 76,
+    "features": 16,
+    "selected_model": "Rừng ngẫu nhiên",
+    "top_cv_model": "Gradient boosting",
+    "tied_models": [
+      "Rừng ngẫu nhiên",
+      "Gradient boosting"
+    ],
+    "margin": 0.0424,
+    "folds": 5,
+    "repeats": 10,
+    "time_split": 19970101,
+    "train_loans": 328,
+    "train_bad": 46,
+    "test_loans": 354,
+    "test_bad": 30,
+    "high_band_loans": 136
+  },
+  "segments": {
+    "accounts": 4500,
+    "clusters": 4
+  }
+}

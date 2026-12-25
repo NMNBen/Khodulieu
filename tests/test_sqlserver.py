@@ -1,4 +1,4 @@
-"""So kho SQL Server với kho SQLite: từng dòng của mọi bảng, và kết quả của 15 truy vấn OLAP, nghiệp vụ.
+"""So kho SQL Server với kho SQLite: từng dòng của mọi bảng, và kết quả của 17 truy vấn OLAP, nghiệp vụ.
 
     python tests/test_sqlserver.py
 Kiểm thử được bỏ qua nếu máy không có CzechBankDW trên localhost\\SQLEXPRESS.
@@ -100,7 +100,7 @@ class SqlServerTest(unittest.TestCase):
     def test_every_row_matches_sqlite(self):
         with closing(open_source()) as db:
             tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite%'")]
-        self.assertEqual(len(tables), 28)
+        self.assertEqual(len(tables), 34)
         tables.sort(key=lambda t: t not in ("stg_trans", "fact_transaction"))  # bảng lớn chạy trước
         with ProcessPoolExecutor(3) as pool:
             for table, expected, actual in pool.map(compare_table, tables):
@@ -109,7 +109,7 @@ class SqlServerTest(unittest.TestCase):
 
     def test_foreign_keys_are_trusted(self):
         rows = sqlcmd(SERVER, DATABASE, query="SELECT COUNT(*) FROM sys.foreign_keys WHERE is_not_trusted=0 AND is_disabled=0;")
-        self.assertEqual(rows, [["38"]])
+        self.assertEqual(rows, [["43"]])
 
 
 if __name__ == "__main__":

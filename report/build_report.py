@@ -3,7 +3,7 @@
     python report/diagrams.py          vẽ sơ đồ
     node report/capture.mjs            chụp dashboard
     python report/build_report.py      tạo .docx; nếu máy có Word thì cập nhật mục lục và xuất PDF
-Cần python-docx và matplotlib. Bìa và lời cảm ơn lấy nguyên từ report/mau_bia.docx.
+Cần chạy ml/train.py trước. Cần python-docx và matplotlib. Bìa và lời cảm ơn lấy nguyên từ report/mau_bia.docx.
 Số liệu về SQL Server lấy từ qa/sqlserver_summary.json do etl/load_sqlserver.py ghi.
 """
 import json
@@ -28,6 +28,7 @@ db = sqlite3.connect(f"file:{(ROOT / 'warehouse' / 'bank_dw.sqlite').as_posix()}
 db.execute("PRAGMA cache_size=-256000")
 BENCH = {r["approach"]: r["median_ms"] for r in json.loads((ROOT / "qa" / "benchmark.json").read_text(encoding="utf-8"))["results"]}
 
+ML = json.loads((ROOT / "qa" / "ml_summary.json").read_text(encoding="utf-8"))
 MSSQL = json.loads((ROOT / "qa" / "sqlserver_summary.json").read_text(encoding="utf-8"))
 
 
@@ -70,12 +71,19 @@ def write(r):
     sizes = q("""SELECT CASE WHEN principal_cents<1e7 THEN 'Dưới 100.000' WHEN principal_cents<2e7 THEN '100.000 – dưới 200.000' WHEN principal_cents<3e7 THEN '200.000 – dưới 300.000' ELSE 'Từ 300.000' END,
         COUNT(*),SUM(is_bad),100.0*AVG(is_bad) FROM fact_loan JOIN dim_loan_status USING(loan_status_key) GROUP BY 1 ORDER BY MIN(principal_cents)""")
 
+    risk = ML["risk"]
+    metric = {(m, how): (auc, auc_sd, ap, ap_sd) for m, how, auc, auc_sd, ap, ap_sd in q("SELECT model_name,evaluation,roc_auc,roc_auc_std,pr_auc,pr_auc_std FROM ml_model_metric")}
+    best, top_cv, rule = risk["selected_model"], risk["top_cv_model"], "Quy tắc: từng âm số dư"
+    band = {row[0]: row for row in q(statement("A10"))}
+    high = band["Cao"]
+
     # ---------------- Tóm tắt, mục lục ----------------
     r.title("TÓM TẮT")
     r.p(f"Đề tài xây dựng kho dữ liệu phân tích giao dịch và khách hàng ngân hàng từ bộ PKDD’99 Financial, dữ liệu thật đã ẩn danh của một ngân hàng tại Cộng hòa Séc giai đoạn 1993–1998. Nguồn gồm 8 tệp CSV với {vn(source_total)} dòng, trong đó có {vn(rows['fact_transaction'])} giao dịch.")
     r.p(f"Kho được thiết kế theo phương pháp mô hình chiều của Kimball, gồm 6 bảng chiều dùng chung, 1 bảng cầu nối và 6 bảng sự kiện thuộc ba kiểu: giao dịch, snapshot định kỳ và snapshot tích lũy. Chiều địa bàn áp dụng SCD Type 2 dựa trên số liệu hai năm 1995 và 1996 có sẵn trong nguồn. Quy trình ETL viết bằng Python và SQL trên SQLite, hỗ trợ nạp toàn bộ và nạp tăng dần, có nhật ký và {n_rules} quy tắc kiểm tra chất lượng. Kho hoàn chỉnh được triển khai trên SQL Server.")
-    r.p(f"Kết quả: kho bảo toàn đủ số dòng nguồn, không có khóa ngoại mồ côi và đạt cả {n_error} quy tắc bắt buộc; bản trên SQL Server khớp từng dòng với kho gốc. Trên kho này, nhóm xây dựng dashboard sáu trang có công cụ khám phá OLAP. Phân tích cho thấy tỷ lệ nợ xấu chung là {vn(100*bad/loans,1)}%, tăng theo quy mô khoản vay, và cả {neg[1]} khoản vay của tài khoản từng có số dư âm trước ngày vay đều phát sinh nợ.")
-    r.p("**Từ khóa:** kho dữ liệu, mô hình chiều, ETL, SCD Type 2, OLAP, SQL Server, dashboard, PKDD’99 Financial.")
+    r.p(f"Kết quả: kho bảo toàn đủ số dòng nguồn, không có khóa ngoại mồ côi và đạt cả {n_error} quy tắc bắt buộc; bản trên SQL Server khớp từng dòng với kho gốc. Trên kho này, nhóm xây dựng dashboard bảy trang có công cụ khám phá OLAP. Phân tích cho thấy tỷ lệ nợ xấu chung là {vn(100*bad/loans,1)}%, tăng theo quy mô khoản vay, và cả {neg[1]} khoản vay của tài khoản từng có số dư âm trước ngày vay đều phát sinh nợ.")
+    r.p(f"Nhóm áp dụng học máy cho hai bài toán. Mô hình dự báo nợ xấu chỉ dùng dữ liệu có trước ngày vay, đạt ROC-AUC {vn(metric[best, 'Kiểm định chéo'][0],2)}; nhóm 20% khoản vay có điểm rủi ro cao nhất chứa {high[2]} trên {bad} khoản nợ xấu. Mô hình phân cụm chia {vn(rows['dim_account'])} tài khoản thành {ML['segments']['clusters']} nhóm hành vi.")
+    r.p("**Từ khóa:** kho dữ liệu, mô hình chiều, ETL, SCD Type 2, OLAP, học máy, SQL Server, dashboard, PKDD’99 Financial.")
     r.title("MỤC LỤC")
     r.field(r.doc.add_paragraph(style="KDL O"), 'TOC \\o "1-2" \\h \\z \\u', "Nhấn F9 để cập nhật mục lục")
     r.title("DANH MỤC HÌNH")
@@ -87,6 +95,7 @@ def write(r):
         ["CZK", "Czech koruna", "Đơn vị tiền tệ của Cộng hòa Séc"], ["DW", "Data Warehouse", "Kho dữ liệu"],
         ["ETL", "Extract, Transform, Load", "Trích xuất, biến đổi và nạp dữ liệu"], ["FK, PK", "Foreign Key, Primary Key", "Khóa ngoại, khóa chính"],
         ["OLAP", "Online Analytical Processing", "Xử lý phân tích trực tuyến"], ["OLTP", "Online Transaction Processing", "Xử lý giao dịch trực tuyến"],
+        ["PR-AUC", "Area Under the Precision–Recall Curve", "Diện tích dưới đường precision–recall"], ["ROC-AUC", "Area Under the ROC Curve", "Diện tích dưới đường ROC"],
         ["SCD", "Slowly Changing Dimension", "Chiều thay đổi chậm"], ["SHA-256", "Secure Hash Algorithm 256-bit", "Hàm băm dùng để nhận diện tệp nguồn"],
         ["SSMS", "SQL Server Management Studio", "Công cụ quản trị và truy vấn SQL Server"], ["T-SQL", "Transact-SQL", "Ngôn ngữ truy vấn của SQL Server"]], [3, 6, 7])
 
@@ -97,11 +106,11 @@ def write(r):
     r.p("Kho dữ liệu giải quyết vấn đề này bằng cách tích hợp dữ liệu về một mô hình thống nhất, lưu theo lịch sử và định nghĩa chỉ số một lần để dùng chung. Nhóm chọn bộ PKDD’99 Financial vì đây là dữ liệu ngân hàng thật, có đủ các thực thể nghiệp vụ và hơn một triệu giao dịch, phù hợp để thực hành trọn quy trình xây dựng kho.")
     r.h("2. Mục tiêu")
     r.bullets(["Khảo sát dữ liệu nguồn, xác định các vấn đề chất lượng và câu hỏi phân tích.", "Thiết kế kho theo mô hình chiều, có hạt dữ liệu rõ ràng, các chiều dùng chung và cơ chế lưu lịch sử.",
-               "Xây dựng ETL tự động, chạy lại được, hỗ trợ nạp tăng dần và kiểm tra chất lượng.", "Triển khai kho trên hệ quản trị cơ sở dữ liệu SQL Server.", "Thực hiện các phép toán OLAP và trả lời câu hỏi nghiệp vụ trên kho.", "Xây dựng dashboard trực quan, số liệu truy vết được về kho."])
+               "Xây dựng ETL tự động, chạy lại được, hỗ trợ nạp tăng dần và kiểm tra chất lượng.", "Triển khai kho trên hệ quản trị cơ sở dữ liệu SQL Server.", "Thực hiện các phép toán OLAP và trả lời câu hỏi nghiệp vụ trên kho.", "Áp dụng học máy trên dữ liệu của kho để dự báo nợ xấu và phân cụm khách hàng.", "Xây dựng dashboard trực quan, số liệu truy vết được về kho."])
     r.h("3. Phạm vi")
     r.p("Dữ liệu giao dịch từ 01/01/1993 đến 31/12/1998, đơn vị tiền là koruna Séc (CZK). Phân tích địa bàn dùng nơi đặt chi nhánh mở tài khoản, không phải nơi cư trú của khách hàng. Kết quả chỉ mô tả bộ dữ liệu này, không suy rộng cho ngân hàng hiện nay hay cho Việt Nam. Nguồn không có bảng chiến dịch tiếp thị, nên đề tài không đo hiệu quả tiếp thị.")
     r.h("4. Cấu trúc báo cáo")
-    r.p("Chương 1 trình bày cơ sở lý thuyết. Chương 2 khảo sát dữ liệu nguồn và yêu cầu phân tích. Chương 3 thiết kế kho dữ liệu. Chương 4 xây dựng ETL và triển khai kho trên SQL Server. Chương 5 phân tích OLAP và dashboard. Chương 6 kiểm thử và đánh giá.")
+    r.p("Chương 1 trình bày cơ sở lý thuyết. Chương 2 khảo sát dữ liệu nguồn và yêu cầu phân tích. Chương 3 thiết kế kho dữ liệu. Chương 4 xây dựng ETL và triển khai kho trên SQL Server. Chương 5 phân tích OLAP và dashboard. Chương 6 áp dụng học máy trên kho. Chương 7 kiểm thử và đánh giá.")
 
     # ---------------- Chương 1 ----------------
     r.h("CHƯƠNG 1. CƠ SỞ LÝ THUYẾT", 1)
@@ -134,6 +143,10 @@ def write(r):
         ["Slice", "Cố định một giá trị của một chiều", "Chỉ xét giao dịch rút bằng thẻ"], ["Dice", "Giới hạn đồng thời nhiều chiều", "Hai năm, hai vùng, hai mục đích"],
         ["Pivot", "Xoay trục hiển thị", "Đưa năm từ dòng sang cột"], ["Drill-through", "Đi từ số tổng hợp về bản ghi gốc", "Liệt kê giao dịch của một ô"]], [3, 6.5, 6.5])
 
+    r.h("1.8. Học máy trên kho dữ liệu")
+    r.p("Kho dữ liệu là nguồn phù hợp cho học máy vì dữ liệu đã được làm sạch, thống nhất và lưu theo thời gian. **Học có giám sát** học từ dữ liệu đã biết kết quả để dự báo, ví dụ khoản vay nào sẽ thành nợ xấu. **Học không giám sát** tìm cấu trúc trong dữ liệu không có nhãn, ví dụ các nhóm khách hàng có hành vi giống nhau.")
+    r.p("Khi nợ xấu chiếm tỷ lệ nhỏ, độ chính xác tổng thể dễ gây hiểu lầm: đoán mọi khoản vay đều tốt đã đúng gần 89%. Vì vậy, đề tài dùng hai chỉ số. **ROC-AUC** là khả năng mô hình xếp một khoản nợ xấu cao hơn một khoản trả tốt; chọn ngẫu nhiên đạt 0,5. **PR-AUC** đo mức cân bằng giữa phát hiện đủ và phát hiện đúng nợ xấu; chọn ngẫu nhiên chỉ đạt bằng tỷ lệ nợ xấu chung. Với phân cụm, **hệ số silhouette** từ -1 đến 1 cho biết các cụm tách biệt đến mức nào.")
+
     # ---------------- Chương 2 ----------------
     r.h("CHƯƠNG 2. KHẢO SÁT DỮ LIỆU NGUỒN VÀ YÊU CẦU PHÂN TÍCH", 1)
     r.h("2.1. Nguồn dữ liệu")
@@ -160,7 +173,8 @@ def write(r):
     r.table("t_req", "Câu hỏi phân tích và bảng sự kiện trả lời", ["Câu hỏi", "Phép đo", "Bảng sự kiện"], [
         ["Dòng tiền thay đổi thế nào theo thời gian, vùng, mục đích?", "Tiền vào, tiền ra, số giao dịch", "`fact_transaction`"], ["Tổng số dư cuối mỗi kỳ là bao nhiêu?", "Số dư cuối tháng", "`fact_account_month`"],
         ["Khách hàng mất bao lâu để dùng thẻ, khoản vay?", "Số ngày giữa các mốc", "`fact_account_journey`"], ["Nợ xấu tập trung ở đâu, có dấu hiệu báo trước không?", "Tiền gốc, tỷ lệ nợ xấu", "`fact_loan`"],
-        ["Khách hàng nào phù hợp để giới thiệu thẻ?", "Số thẻ, số dư bình quân", "`fact_card_issue`, `mart_customer_360`"], ["Khách hàng thanh toán định kỳ cho mục đích gì?", "Giá trị lệnh", "`fact_standing_order`"]], [7, 4, 5])
+        ["Khách hàng nào phù hợp để giới thiệu thẻ?", "Số thẻ, số dư bình quân", "`fact_card_issue`, `mart_customer_360`"], ["Khách hàng thanh toán định kỳ cho mục đích gì?", "Giá trị lệnh", "`fact_standing_order`"],
+        ["Khoản vay nào có nguy cơ thành nợ xấu?", "Điểm rủi ro", "`mart_loan_features`, `ml_loan_score`"], ["Khách hàng chia thành những nhóm hành vi nào?", "Cụm khách hàng", "`ml_customer_segment`"]], [7, 4, 5])
 
     # ---------------- Chương 3 ----------------
     r.h("CHƯƠNG 3. THIẾT KẾ KHO DỮ LIỆU", 1)
@@ -201,7 +215,7 @@ def write(r):
         ["Số dư sau từng giao dịch", "Không cộng được", "Chỉ dùng để tra cứu"], ["Tỷ lệ nợ xấu, giá trị bình quân", "Không cộng được", "Tính lại từ tử số và mẫu số"]], [5.5, 3.5, 7])
     r.p("Tiền được lưu bằng số nguyên đơn vị cent để phép cộng hơn một triệu dòng không tích lũy sai số của số thực.")
     r.h("3.8. Data mart và chỉ mục")
-    r.p(f"Bảng `agg_month_district_category` tổng hợp giao dịch theo tháng, quận/huyện và loại, rút từ {vn(rows['fact_transaction'])} xuống {vn(rows['agg_month_district_category'])} dòng, là nguồn của trang khám phá OLAP. Bảng `mart_customer_360` gom thông tin của mỗi chủ tài khoản vào một dòng: số dư bình quân, sản phẩm đang dùng và phân khúc.")
+    r.p(f"Bảng `agg_month_district_category` tổng hợp giao dịch theo tháng, quận/huyện và loại, rút từ {vn(rows['fact_transaction'])} xuống {vn(rows['agg_month_district_category'])} dòng, là nguồn của trang khám phá OLAP. Bảng `mart_customer_360` gom thông tin của mỗi chủ tài khoản vào một dòng: số dư bình quân, sản phẩm đang dùng và phân khúc. Bảng `mart_loan_features` lưu đặc trưng của từng khoản vay tại thời điểm vay, phục vụ mô hình ở Chương 6.")
     r.p("Nhóm chỉ tạo chỉ mục trên cột tài khoản. Khi thử thêm chỉ mục trên ngày, địa bàn và loại giao dịch, truy vấn lại chậm đi vì mỗi giá trị khớp quá nhiều dòng, buộc SQLite đọc ngẫu nhiên. Ví dụ, truy vấn khoan xuống quận/huyện mất khoảng 6,8 giây khi có các chỉ mục này và 0,1 giây khi bỏ chúng (một lần đo trên máy của nhóm).")
 
     # ---------------- Chương 4 ----------------
@@ -218,7 +232,7 @@ def write(r):
         ["(sinh tự động)", "`dim_date`", "Lịch liên tục 1993–1998, không phụ thuộc ngày có giao dịch"], ["district", "`dim_district`", "Tách A12, A15 (1995) và A13, A16 (1996) thành hai phiên bản"], ["client", "`dim_client`", "Giải mã ngày sinh, giới tính; tính nhóm tuổi tại cuối 1998"],
         ["account, disp", "`dim_account`", "Chỉ nối với quyền OWNER để giữ một dòng mỗi tài khoản"], ["disp", "`bridge_account_client`", "Giữ mọi quyền sử dụng"], ["trans", "`dim_transaction_category`", "Rút 17 tổ hợp loại, hình thức, mục đích và gắn nhãn"],
         ["trans", "`fact_transaction`", "Đổi tiền sang cent, tách tiền vào và tiền ra, tra khóa"], ["loan", "`fact_loan`", "Tra trạng thái và phiên bản địa bàn tại ngày vay"], ["card, disp", "`fact_card_issue`", "Xác định đúng khách hàng được cấp thẻ"], ["order", "`fact_standing_order`", "Gắn nhãn mục đích"],
-        ["fact chi tiết", "`fact_account_month`", "Tổng hợp theo tháng, điền cả tháng không có giao dịch"], ["fact chi tiết", "`fact_account_journey`", "Lấy ngày đầu tiên của từng mốc"]], [3.2, 5, 7.8])
+        ["fact chi tiết", "`fact_account_month`", "Tổng hợp theo tháng, điền cả tháng không có giao dịch"], ["fact chi tiết", "`fact_account_journey`", "Lấy ngày đầu tiên của từng mốc"], ["fact chi tiết", "`mart_loan_features`", "Tính đặc trưng chỉ từ dữ liệu trước ngày vay"]], [3.2, 5, 7.8])
     r.p("Đoạn SQL sau trích từ bước nạp `fact_transaction`, thể hiện việc tra khóa thay thế và chọn đúng phiên bản SCD Type 2:")
     r.code("""FROM stg_trans t
 JOIN dim_account a ON a.account_id = CAST(t.account_id AS INTEGER)
@@ -289,8 +303,8 @@ python etl/build_warehouse.py --incremental --db warehouse/thu.sqlite""")
     target = sum(x[1] for x in q(statement("A7")))
     r.p(f"Phân khúc được chia theo tứ phân vị của số dư bình quân. Nhóm Cao có tỷ lệ dùng thẻ {vn(segment[0][3],1)}%, trong khi nhóm Thấp chỉ {vn(segment[-1][3],1)}%. Trong nhóm Cao còn {vn(target)} tài khoản chưa có thẻ và chưa từng âm số dư. Đây là nhóm phù hợp để ngân hàng giới thiệu thẻ. Snapshot vòng đời cho thấy nhóm mở tài khoản sau có thẻ nhanh hơn, nhưng một phần là do dữ liệu kết thúc năm 1998: tài khoản mở muộn chỉ quan sát được các trường hợp có thẻ sớm.")
     r.h("5.5. Dashboard")
-    r.p("Dashboard là một tệp HTML duy nhất, mở được khi không có mạng, gồm sáu trang: Tổng quan, Dòng tiền, Khách hàng, Tín dụng và thẻ, Khám phá OLAP và Kho dữ liệu. Các nguyên tắc thiết kế giao diện:")
-    r.bullets(["Bộ lọc năm và vùng đặt một hàng trên cùng, áp dụng cho mọi biểu đồ của trang và giữ nguyên khi chuyển trang.", "Màu có ý nghĩa cố định: xanh cho tiền vào, cam cho tiền ra hoặc nợ xấu. Bảng màu đã được kiểm tra bằng công cụ mô phỏng mù màu.",
+    r.p("Dashboard là một tệp HTML duy nhất, mở được khi không có mạng, gồm bảy trang: Tổng quan, Dòng tiền, Khách hàng, Tín dụng và thẻ, Học máy, Khám phá OLAP và Kho dữ liệu. Các nguyên tắc thiết kế giao diện:")
+    r.bullets(["Bộ lọc năm và vùng đặt một hàng trên cùng, áp dụng cho mọi biểu đồ của trang và giữ nguyên khi chuyển trang; riêng trang Học máy và Kho dữ liệu luôn dùng toàn bộ dữ liệu.", "Màu có ý nghĩa cố định: xanh cho tiền vào, cam cho tiền ra hoặc nợ xấu. Bảng màu đã được kiểm tra bằng công cụ mô phỏng mù màu.",
                "Mỗi biểu đồ có nút xem bảng số; rê chuột hoặc dùng bàn phím để xem giá trị chính xác.", "Có giao diện sáng, tối và tự co giãn trên điện thoại."])
     r.figure(FIG / "dash_overview.png", "f_d1", "Trang Tổng quan", 15)
     r.figure(FIG / "dash_cash.png", "f_d2", "Trang Dòng tiền với bản đồ nhiệt theo tháng và năm", 14)
@@ -299,57 +313,119 @@ python etl/build_warehouse.py --incremental --db warehouse/thu.sqlite""")
     r.p(f"Trang Khám phá OLAP ({ref('f_d4')}) cho phép chọn chiều cho dòng và cột, khoan xuống bằng cách bấm tên dòng, cuộn lên, thêm lát cắt và xoay bảng. Mỗi thao tác hiển thị tên phép toán và câu SQL tương đương để chạy lại trên kho SQLite.")
 
     # ---------------- Chương 6 ----------------
-    r.h("CHƯƠNG 6. KIỂM THỬ VÀ ĐÁNH GIÁ", 1)
-    r.h("6.1. Kiểm thử")
-    r.p("Ngoài các quy tắc chạy trong ETL, nhóm viết 14 kiểm thử tự động. Kết quả từ CSV được tính lại bằng Python thuần, không dùng mã ETL, để tránh lặp lại cùng một lỗi.")
+    write_ml(r, risk, metric, best, top_cv, rule, band, neg, bad, loans)
+
+    # ---------------- Chương 7 ----------------
+    r.h("CHƯƠNG 7. KIỂM THỬ VÀ ĐÁNH GIÁ", 1)
+    r.h("7.1. Kiểm thử")
+    r.p("Ngoài các quy tắc chạy trong ETL, nhóm viết 18 kiểm thử tự động. Kết quả từ CSV được tính lại bằng Python thuần, không dùng mã ETL, để tránh lặp lại cùng một lỗi.")
     ok = "Đạt"
     r.table("t_test", "Kết quả kiểm thử tự động", ["Nội dung kiểm thử", "Kết quả"], [
         ["Số giao dịch, tiền vào, tiền ra theo năm và vùng (48 ô) khớp tuyệt đối với CSV", ok], ["Số dư cuối 1998 của 4.500 tài khoản lệch lũy kế dòng tiền không quá 5 CZK", ok], ["Snapshot tháng không thiếu tháng nào", ok],
         ["Khoản vay trỏ đúng số liệu 1995 hoặc 1996 theo SCD Type 2", ok], ["Số khoản vay tốt và xấu khớp với CSV", ok], ["Giới tính giải mã khớp với CSV", ok], ["Mọi cột của kho đều có mô tả trong từ điển dữ liệu", ok], ["Toàn bộ truy vấn OLAP và nghiệp vụ chạy được và có kết quả", ok],
         ["Nạp lịch sử rồi nạp tăng dần cho kết quả giống hệt nạp một lần", ok], ["Chạy lại nạp tăng dần không làm thay đổi kho", ok], ["Nguồn có tài khoản không tồn tại bị từ chối, kho cũ được giữ nguyên", ok],
-        ["Mọi dòng của 28 bảng trên SQL Server giống hệt kho SQLite", ok], ["15 truy vấn OLAP và nghiệp vụ cho cùng kết quả trên hai hệ quản trị", ok], ["Mọi khóa ngoại trên SQL Server đang bật và đã được kiểm tra", ok]], [13, 3])
-    r.p("Dashboard được kiểm tra trên trình duyệt với 72 tổ hợp trang và bộ lọc, không phát sinh lỗi. Với 11 trạng thái của trang OLAP, câu SQL do trang sinh ra được chạy trên kho và mọi ô đều khớp.")
-    r.h("6.2. Hiệu năng truy vấn")
+        ["Đặc trưng của 682 khoản vay khớp với CSV khi chỉ tính giao dịch trước ngày vay", ok], ["Điểm rủi ro đã lưu khớp với chất lượng mô hình được báo cáo", ok], ["Khi xáo trộn nhãn, mô hình chỉ đạt mức ngẫu nhiên (ROC-AUC khoảng 0,5)", ok], ["Phân cụm chạy lại cho kết quả giống hệt", ok],
+        [f"Mọi dòng của {MSSQL['tables']} bảng trên SQL Server giống hệt kho SQLite", ok], ["17 truy vấn OLAP và nghiệp vụ cho cùng kết quả trên hai hệ quản trị", ok], ["Mọi khóa ngoại trên SQL Server đang bật và đã được kiểm tra", ok]], [13, 3])
+    r.p("Dashboard được kiểm tra trên trình duyệt với 84 tổ hợp trang và bộ lọc, không phát sinh lỗi. Với 11 trạng thái của trang OLAP, câu SQL do trang sinh ra được chạy trên kho và mọi ô đều khớp.")
+    r.h("7.2. Hiệu năng truy vấn")
     names = list(BENCH)
     r.table("t_bench", "Thời gian trả lời cùng một câu hỏi: số giao dịch và tiền vào theo năm và vùng", ["Cách tổ chức", "Trung vị 5 lần (ms)", "So với staging"], [[n, vn(BENCH[n], 1), "1 lần" if n == names[0] else f"nhanh hơn {vn(BENCH[names[0]]/BENCH[n],1)} lần"] for n in names], [6.5, 4.5, 5], right=(1,))
     r.p(f"Mô hình sao nhanh hơn bảng nguồn khoảng {vn(BENCH[names[0]]/BENCH[names[1]],1)} lần vì khóa và số tiền đã được chuẩn hóa, không phải chuyển kiểu từ chuỗi. Bảng tổng hợp nhanh hơn khoảng {vn(BENCH[names[0]]/BENCH[names[2]],0)} lần vì số dòng cần đọc giảm mạnh. Phép đo thực hiện trên bản SQLite, trên một máy cá nhân, chỉ dùng để so sánh ba cách tổ chức với nhau. Tệp SQLite sau khi nạp có dung lượng {vn(size,1)} MiB.")
-    r.h("6.3. Hạn chế")
+    r.h("7.3. Hạn chế")
     r.bullets(["Dữ liệu kết thúc năm 1998 và chỉ thuộc một ngân hàng, nên không phản ánh hoạt động ngân hàng hiện nay.", "Các tệp cùng thuộc một bộ dữ liệu, chưa phải bài toán tích hợp nhiều hệ thống độc lập.", "Chiều địa bàn chỉ có hai phiên bản, phiên bản đầu phải áp dụng ngược cho 1993–1994.",
-               "Nguồn không có lịch sử thay đổi của khách hàng và tài khoản, nên hai chiều này chỉ dùng SCD Type 1.", "ETL chạy trên SQLite rồi mới chuyển sang SQL Server, và mỗi lần chuyển phải nạp lại toàn bộ.", "Dashboard đọc dữ liệu từ bản SQLite tại lúc dựng, chưa kết nối trực tiếp với SQL Server."])
+               "Nguồn không có lịch sử thay đổi của khách hàng và tài khoản, nên hai chiều này chỉ dùng SCD Type 1.", "Mô hình dự báo nợ xấu học từ mẫu nhỏ và chỉ gồm khoản vay đã được duyệt (mục 6.5).", "ETL chạy trên SQLite rồi mới chuyển sang SQL Server, và mỗi lần chuyển phải nạp lại toàn bộ.", "Dashboard đọc dữ liệu từ bản SQLite tại lúc dựng, chưa kết nối trực tiếp với SQL Server."])
 
     # ---------------- Kết luận ----------------
     r.h("KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN", 1)
-    r.p(f"Đề tài đã xây dựng hoàn chỉnh một kho dữ liệu ngân hàng từ {vn(source_total)} dòng dữ liệu thật: khảo sát nguồn, thiết kế mô hình chòm sao sự kiện với 6 bảng chiều và 6 bảng sự kiện, ETL có nạp tăng dần và kiểm tra chất lượng, data mart, truy vấn OLAP và dashboard. Số liệu của kho khớp với tệp nguồn qua các kiểm thử độc lập. Kho đã được triển khai trên SQL Server với dữ liệu giống hệt bản gốc.")
-    r.p("Về kiến thức, nhóm rút ra ba bài học. Thứ nhất, xác định hạt trước khi chọn phép đo giúp tránh cộng sai, đặc biệt với số dư. Thứ hai, giả định về dữ liệu phải được kiểm tra: mã giao dịch lớn hơn không có nghĩa là xảy ra sau. Thứ ba, thêm chỉ mục không phải lúc nào cũng làm truy vấn nhanh hơn.")
+    r.p(f"Đề tài đã xây dựng hoàn chỉnh một kho dữ liệu ngân hàng từ {vn(source_total)} dòng dữ liệu thật: khảo sát nguồn, thiết kế mô hình chòm sao sự kiện với 6 bảng chiều và 6 bảng sự kiện, ETL có nạp tăng dần và kiểm tra chất lượng, data mart, truy vấn OLAP và dashboard. Số liệu của kho khớp với tệp nguồn qua các kiểm thử độc lập. Kho đã được triển khai trên SQL Server với dữ liệu giống hệt bản gốc, và là nguồn dữ liệu cho hai mô hình học máy.")
+    r.p("Về kiến thức, nhóm rút ra bốn bài học. Thứ nhất, xác định hạt trước khi chọn phép đo giúp tránh cộng sai, đặc biệt với số dư. Thứ hai, giả định về dữ liệu phải được kiểm tra: mã giao dịch lớn hơn không có nghĩa là xảy ra sau. Thứ ba, thêm chỉ mục không phải lúc nào cũng làm truy vấn nhanh hơn. Thứ tư, đặc trưng của mô hình phải được chốt tại đúng thời điểm dự báo; kho lưu lịch sử theo ngày giúp làm được điều này.")
     r.p("Hướng phát triển:")
-    r.bullets(["Chạy ETL trực tiếp trên SQL Server, nạp tăng dần, lập lịch tự động và phân vùng bảng giao dịch theo năm.", "Cập nhật riêng phần thay đổi của snapshot và data mart khi nạp tăng dần.", "Xây dựng mô hình dự báo nợ xấu từ `mart_customer_360` và lịch sử số dư.", "Bổ sung nguồn chiến dịch tiếp thị để đo hiệu quả giới thiệu thẻ cho nhóm khách hàng tiềm năng."])
+    r.bullets(["Chạy ETL trực tiếp trên SQL Server, nạp tăng dần, lập lịch tự động và phân vùng bảng giao dịch theo năm.", "Cập nhật riêng phần thay đổi của snapshot và data mart khi nạp tăng dần.", "Hiệu chỉnh điểm rủi ro thành xác suất, theo dõi chất lượng mô hình theo thời gian và bổ sung dữ liệu hồ sơ bị từ chối.", "Bổ sung nguồn chiến dịch tiếp thị để đo hiệu quả giới thiệu thẻ cho nhóm khách hàng tiềm năng."])
 
     r.h("TÀI LIỆU THAM KHẢO", 1)
     for i, t in enumerate(["W. H. Inmon, Building the Data Warehouse, 4th ed. Wiley, 2005.", "R. Kimball, M. Ross, The Data Warehouse Toolkit: The Definitive Guide to Dimensional Modeling, 3rd ed. Wiley, 2013.",
                            "Czech Technical University, Relational Data Repository: Financial. https://relational.fel.cvut.cz/dataset/Financial", "Kusainov, Czech Bank’s Financial Data Analysis (tệp CSV và Data dictionary.pdf). https://github.com/Kusainov/czech-banking-fin-analysis",
                            "Kimball Group, Dimensional Modeling Techniques. https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/", "SQLite Documentation, SQL Language Reference. https://www.sqlite.org/lang.html", "Python Documentation, sqlite3. https://docs.python.org/3/library/sqlite3.html",
-                           "Microsoft, bcp Utility. https://learn.microsoft.com/en-us/sql/tools/bcp/bcp-utility", "Microsoft, Columnstore Indexes: Overview. https://learn.microsoft.com/en-us/sql/relational-databases/indexes/columnstore-indexes-overview"], 1):
+                           "Microsoft, bcp Utility. https://learn.microsoft.com/en-us/sql/tools/bcp/bcp-utility", "Microsoft, Columnstore Indexes: Overview. https://learn.microsoft.com/en-us/sql/relational-databases/indexes/columnstore-indexes-overview",
+                           "F. Pedregosa et al., Scikit-learn: Machine Learning in Python. Journal of Machine Learning Research, 12, 2825–2830, 2011.", "C. Nadeau, Y. Bengio, Inference for the Generalization Error. Machine Learning, 52, 239–281, 2003."], 1):
         r.p(f"[{i}]\u00a0{t}", "KDL Muc").alignment = WD_ALIGN_PARAGRAPH.LEFT
 
     # ---------------- Phụ lục ----------------
     r.h("PHỤ LỤC A. TỪ ĐIỂN DỮ LIỆU CỦA KHO", 1)
     r.p("Từ điển được sinh từ bảng `meta_column`, vốn lấy từ chú thích trong `sql/01_schema.sql`, nên luôn khớp với lược đồ đang chạy. Cột Kiểu ghi kiểu của bản SQLite; kiểu tương ứng trên SQL Server nằm trong `sqlserver/01_schema.sql`.")
-    for t in dims + ["bridge_account_client"] + facts + ["agg_month_district_category", "mart_customer_360"]:
+    for t in dims + ["bridge_account_client"] + facts + ["agg_month_district_category", "mart_customer_360", "mart_loan_features", "ml_model_metric", "ml_feature_importance", "ml_loan_score", "ml_cluster_choice", "ml_customer_segment"]:
         r.h(t, 3)
         r.table(None, None, ["Cột", "Kiểu", "Ý nghĩa"], [[f"`{c}`", k, d] for c, k, d in q(f"SELECT column_name,data_type,description FROM meta_column WHERE table_name='{t}' ORDER BY rowid")], [5, 2.2, 8.8])
     r.h("PHỤ LỤC B. HƯỚNG DẪN CHẠY", 1)
-    r.p("Yêu cầu Python 3.10 trở lên. ETL, kiểm thử và dashboard chỉ dùng thư viện chuẩn. Chạy từ thư mục `Czech_Bank_DW`:")
+    r.p("Yêu cầu Python 3.10 trở lên. ETL và dashboard chỉ dùng thư viện chuẩn; phần học máy cần cài thêm bằng lệnh `pip install scikit-learn`. Chạy từ thư mục `Czech_Bank_DW`:")
     r.code("""python etl/build_warehouse.py          # nạp toàn bộ
+python ml/train.py                     # huấn luyện, chạy lại sau mỗi lần nạp
 python etl/benchmark.py                # đo hiệu năng
 python dashboard/build_dashboard.py    # xuất dashboard
 python tests/test_warehouse.py         # đối chiếu với CSV
-python tests/test_incremental.py       # kiểm thử nạp tăng dần""")
+python tests/test_incremental.py       # kiểm thử nạp tăng dần
+python tests/test_ml.py                # kiểm thử học máy""")
     r.p("Để chuyển kho sang SQL Server, cần SQL Server 2019 trở lên cùng hai công cụ sqlcmd và bcp. Lệnh nạp xóa và dựng lại cơ sở dữ liệu `CzechBankDW`:")
     r.code("""python etl/load_sqlserver.py           # nạp vào localhost\\SQLEXPRESS
 python tests/test_sqlserver.py         # so hai kho""")
     r.p("Trong SSMS, kết nối tới `localhost\\SQLEXPRESS` bằng Windows Authentication, chọn Trust server certificate, rồi mở các truy vấn trong thư mục `sqlserver/`.")
     r.p("Mở `dashboard/dist/index.html` bằng trình duyệt để xem dashboard. Dùng DB Browser for SQLite để mở `warehouse/bank_dw.sqlite` và chạy các truy vấn trong thư mục `sql/`.")
-    r.table("t_dir", "Cấu trúc thư mục dự án", ["Thư mục", "Nội dung"], [["`data/raw/`", "8 tệp CSV gốc và Data dictionary.pdf"], ["`sql/`", "Lược đồ, lệnh ETL, chỉ mục, truy vấn OLAP và nghiệp vụ"], ["`sqlserver/`", "Lược đồ, khóa ngoại và truy vấn bản T-SQL"], ["`etl/`", "Chương trình ETL, quy tắc chất lượng, đo hiệu năng, chuyển sang SQL Server"], ["`warehouse/`", "Kho SQLite đã nạp"], ["`dashboard/`", "Mã nguồn và bản dựng dashboard"], ["`tests/`", "Kiểm thử tự động"], ["`qa/`", "Kết quả kiểm chứng dạng JSON"], ["`report/`", "Mã tạo báo cáo, sơ đồ và hình chụp"]], [4, 12])
+    r.table("t_dir", "Cấu trúc thư mục dự án", ["Thư mục", "Nội dung"], [["`data/raw/`", "8 tệp CSV gốc và Data dictionary.pdf"], ["`sql/`", "Lược đồ, lệnh ETL, chỉ mục, truy vấn OLAP và nghiệp vụ"], ["`sqlserver/`", "Lược đồ, khóa ngoại và truy vấn bản T-SQL"], ["`etl/`", "Chương trình ETL, quy tắc chất lượng, đo hiệu năng, chuyển sang SQL Server"], ["`ml/`", "Huấn luyện mô hình, ghi kết quả vào các bảng `ml_*`"], ["`warehouse/`", "Kho SQLite đã nạp"], ["`dashboard/`", "Mã nguồn và bản dựng dashboard"], ["`tests/`", "Kiểm thử tự động"], ["`qa/`", "Kết quả kiểm chứng dạng JSON"], ["`report/`", "Mã tạo báo cáo, sơ đồ và hình chụp"]], [4, 12])
+
+
+def write_ml(r, risk, metric, best, top_cv, rule, band, neg, bad, loans):
+    ref, cv, later = r.ref, "Kiểm định chéo", "Theo thời gian"
+    high = band["Cao"]
+    shared, shared_bad = q("""SELECT COUNT(*),SUM(is_bad) FROM mart_loan_features WHERE account_key IN
+        (SELECT account_key FROM bridge_account_client WHERE disposition_type='DISPONENT')""")[0]
+    last_year, last_bad = q("SELECT COUNT(*),SUM(is_bad) FROM mart_loan_features WHERE date_key>=19980101")[0]
+    r.h("CHƯƠNG 6. HỌC MÁY TRÊN KHO DỮ LIỆU", 1)
+    r.h("6.1. Hai bài toán")
+    r.p(f"**Dự báo nợ xấu (học có giám sát).** Mục 5.3 cho thấy cả {neg[1]} khoản vay của tài khoản từng âm số dư đều thành nợ xấu. Tuy nhiên, quy tắc này chỉ phát hiện {neg[1]} trong {bad} khoản nợ xấu. Bài toán đặt ra là xếp hạng rủi ro cho mọi khoản vay bằng nhiều dấu hiệu cùng lúc.")
+    r.p("**Phân cụm khách hàng (học không giám sát).** Phân khúc ở mục 5.4 chỉ dựa trên số dư. Phân cụm kết hợp nhiều khía cạnh hành vi để tìm các nhóm tự nhiên hơn.")
+    r.p("Chương trình `ml/train.py` dùng thư viện scikit-learn [10], đọc đặc trưng từ kho và ghi kết quả trở lại năm bảng `ml_*`. Nhờ đó, điểm rủi ro và cụm khách hàng được truy vấn bằng SQL như mọi dữ liệu khác của kho.")
+    r.h("6.2. Đặc trưng và chống rò rỉ dữ liệu")
+    r.p(f"Rò rỉ dữ liệu xảy ra khi mô hình được học từ thông tin chưa có tại thời điểm dự báo, khiến kết quả thử nghiệm đẹp nhưng vô dụng khi áp dụng. Bảng `mart_customer_360` tính trên toàn bộ lịch sử, gồm cả giai đoạn sau khi vay, nên không dùng được. ETL vì vậy dựng riêng bảng `mart_loan_features`, mỗi khoản vay một dòng, với {risk['features']} đặc trưng được chốt ngay trước ngày vay:")
+    r.code("""FROM fact_loan l JOIN fact_transaction f
+  ON f.account_key = l.account_key AND f.date_key < l.date_key""")
+    r.table("t_feat", "Các nhóm đặc trưng dự báo nợ xấu", ["Nhóm", "Đặc trưng"], [
+        ["Khoản vay", "Tiền gốc, kỳ hạn, tiền trả hằng tháng"], ["Lịch sử số dư", "Số dư ngay trước ngày vay, số dư thấp nhất, số dư cuối tháng bình quân, số lần âm số dư"],
+        ["Dòng tiền", "Tiền vào và tiền ra mỗi tháng, số giao dịch mỗi tháng, tỷ lệ tiền trả trên tiền vào"], ["Quan hệ với ngân hàng", "Tuổi tài khoản, đã có thẻ hay chưa, tuổi chủ tài khoản"],
+        ["Địa bàn", "Tỷ lệ thất nghiệp (đúng phiên bản SCD Type 2 tại ngày vay), lương bình quân"]], [4, 12])
+    r.p("Ba loại thông tin có trong kho nhưng được chủ động loại bỏ:")
+    r.bullets(["**Giao dịch từ ngày vay trở đi**, gồm cả tiền trả nợ và lãi phạt phát sinh sau đó.",
+               f"**Người được ủy quyền và lệnh định kỳ**, vì nguồn không ghi ngày phát sinh. Cả {shared} khoản vay của tài khoản có người được ủy quyền đều {'trả tốt' if not shared_bad else 'ít nợ xấu'}, nhưng không thể biết việc ủy quyền có trước hay sau khi vay.",
+               "**Giới tính**, vì không nên xét vay dựa trên thuộc tính này."])
+    r.h("6.3. Dự báo nợ xấu")
+    r.p(f"Nhóm so sánh ba mô hình với quy tắc “từng âm số dư”. Do chỉ có {bad} khoản nợ xấu, siêu tham số được đặt trước, không dò tìm. Mỗi mô hình được đánh giá theo hai cách. **Kiểm định chéo** chia {loans} khoản vay thành {risk['folds']} phần, lặp lại {risk['repeats']} lần. **Theo thời gian** học trên {risk['train_loans']} khoản vay trước năm 1997 ({risk['train_bad']} nợ xấu) và kiểm tra trên {risk['test_loans']} khoản vay năm 1997–1998 ({risk['test_bad']} nợ xấu), gần với cách dùng thực tế hơn.")
+    pm = lambda v, sd: vn(v, 2) + (f" ± {vn(sd, 2)}" if sd is not None else "")
+    r.table("t_ml", "Chất lượng dự báo nợ xấu", ["Mô hình", "ROC-AUC, kiểm định chéo", "PR-AUC, kiểm định chéo", "ROC-AUC, theo thời gian", "PR-AUC, theo thời gian"],
+            [[f"**{m}**" if m == best else m, pm(*metric[m, cv][:2]), pm(*metric[m, cv][2:]), pm(*metric[m, later][:2]), pm(*metric[m, later][2:])] for m, in q("SELECT model_name FROM ml_model_metric WHERE evaluation='Kiểm định chéo' ORDER BY rowid")], [4.4, 3, 3, 2.9, 2.9], right=(1, 2, 3, 4))
+    r.p(f"Cả ba mô hình đều vượt quy tắc đơn giản ở kiểm định chéo. Tiêu chí ban đầu của nhóm là chọn PR-AUC kiểm định chéo cao nhất, tức {top_cv}. Tuy nhiên, mức hơn so với {best} chỉ là {vn(metric[top_cv, cv][2] - metric[best, cv][2], 3)}, nhỏ hơn nhiều so với một sai số chuẩn ({vn(risk['margin'], 3)}, đã hiệu chỉnh theo [11]), trong khi {top_cv} giảm mạnh khi kiểm tra theo thời gian. Nhóm vì vậy đổi tiêu chí: trong các mô hình ngang nhau ở kiểm định chéo, chọn mô hình tốt nhất theo thời gian, là **{best}**. Hồi quy logistic nhỉnh hơn một chút theo thời gian nhưng kém rõ ở kiểm định chéo nên không được chọn. Vì kết quả theo thời gian đã được dùng để chọn, con số này của {best} có thể hơi lạc quan.")
+    r.figure(FIG / "dash_ml.png", "f_ml", "Kết quả dự báo nợ xấu trên trang Học máy của dashboard", 15)
+    r.table("t_band", "Kết quả trả nợ thực tế theo nhóm điểm rủi ro", ["Nhóm điểm", "Khoản vay", "Nợ xấu", "Tỷ lệ (%)", "Tiền gốc (triệu CZK)"], [[a, b, c, vn(d, 1), vn(e, 1)] for a, b, c, d, e in (band[k] for k in ("Cao", "Trung bình", "Thấp"))], [4, 2.8, 2.8, 2.8, 3.8], right=(1, 2, 3, 4))
+    r.p(f"Mỗi khoản vay được chấm điểm bởi các mô hình chưa từng học trên chính nó. Nhóm Cao gồm 20% khoản vay có điểm cao nhất ({ref('t_band')}) chứa {high[2]} trên {bad} khoản nợ xấu, tức {vn(100*high[2]/bad, 1)}%, trong khi chọn ngẫu nhiên chỉ bắt được khoảng {vn(high[1]*bad/loans)} khoản. Nếu ngân hàng chỉ đủ người xem kỹ một phần năm hồ sơ, đây là nhóm nên xem trước.")
+    imp = q("SELECT feature_label,importance FROM ml_feature_importance ORDER BY importance DESC LIMIT 3")
+    r.p(f"Mức quan trọng được đo bằng cách xáo trộn từng đặc trưng trên tập kiểm tra. Ba đặc trưng đứng đầu đều thuộc lịch sử số dư: {imp[0][0].lower()} (PR-AUC giảm {vn(imp[0][1], 3)}), {imp[1][0].lower()} ({vn(imp[1][1], 3)}) và {imp[2][0].lower()} ({vn(imp[2][1], 3)}). Kết quả này củng cố nhận xét ở mục 5.3 và cho thấy giá trị của việc lưu lịch sử giao dịch trong kho.")
+    r.h("6.4. Phân cụm khách hàng")
+    chosen = q("SELECT cluster_count,silhouette,stability FROM ml_cluster_choice WHERE is_selected=1")[0]
+    peak = q("SELECT cluster_count,silhouette FROM ml_cluster_choice ORDER BY silhouette DESC")[0]
+    r.p("Thuật toán K-means dùng bốn đặc trưng đã chuẩn hóa: tiền vào bình quân tháng, số dư bình quân (cả hai lấy logarit), số giao dịch mỗi tháng và tỷ trọng tiền mặt trong tổng tiền ra. Tuổi và sản phẩm đang dùng được giữ lại để kiểm tra ý nghĩa của các cụm.")
+    r.p(f"Silhouette cao nhất ở {peak[0]} cụm ({vn(peak[1], 2)}), nhưng cách chia này chỉ tách khách hàng có dòng tiền lớn và nhỏ. Nhóm chọn {chosen[0]} cụm vì dễ diễn giải hơn và vẫn ổn định: khi học lại trên 80% dữ liệu, mức trùng khớp (ARI) đạt {vn(chosen[2], 2)} trên 1. Silhouette ở mức {vn(chosen[1], 2)} cho thấy các cụm chuyển tiếp dần, không tách hẳn nhau.")
+    seg = q(statement("A11"))
+    r.table("t_seg", "Hồ sơ các cụm khách hàng", ["Cụm", "Tài khoản", "Tiền vào mỗi tháng (CZK)", "Tiền mặt (%)", "Tuổi", "Có thẻ (%)", "Có vay (%)", "Có lệnh định kỳ (%)"], [[x[0], vn(x[1]), vn(x[2]), vn(x[5], 1), vn(x[6], 1), vn(x[7], 1), vn(x[8], 1), vn(x[9], 1)] for x in seg], [3.2, 1.9, 2.6, 1.7, 1.4, 1.6, 1.6, 2.2], right=(1, 2, 3, 4, 5, 6, 7))
+    by = {x[0]: x for x in seg}
+    r.bullets([f"**Dòng tiền lớn:** dùng thẻ và vay nhiều nhất. Phù hợp để giới thiệu sản phẩm mới, vì {vn(100 - by['Dòng tiền lớn'][7], 1)}% chưa có thẻ.",
+               "**Dòng tiền vừa:** đều có lệnh thanh toán định kỳ, giao dịch thường xuyên. Phù hợp với các tiện ích thanh toán.",
+               f"**Dòng tiền nhỏ:** lớn tuổi nhất (bình quân {vn(by['Dòng tiền nhỏ'][6], 1)} tuổi), hầu như chưa dùng thẻ và khoản vay.",
+               f"**Chủ yếu tiền mặt:** trẻ nhất, {vn(by['Chủ yếu tiền mặt'][5], 1)}% tiền ra là tiền mặt. Phù hợp để khuyến khích thanh toán không dùng tiền mặt."])
+    r.p(f"Trang Học máy của dashboard ({ref('f_ml')}) còn có phần so sánh sản phẩm đang dùng và hồ sơ của từng cụm.")
+    r.h("6.5. Giới hạn khi sử dụng")
+    r.bullets([f"Chỉ có {bad} khoản nợ xấu, nên chất lượng dao động đáng kể giữa các lần chia ({ref('t_ml')}).",
+               f"Khoản vay cấp gần cuối kỳ chưa đủ thời gian để phát sinh nợ: năm 1998 chỉ có {last_bad} trên {last_year} khoản bị ghi nhận là nợ xấu. Một số khoản đang được xem là tốt có thể trở thành nợ xấu sau này.",
+               "Dữ liệu chỉ có khoản vay đã được duyệt, nên mô hình chưa biết gì về hồ sơ bị từ chối.",
+               "Điểm rủi ro dùng để xếp hạng, không phải xác suất. Mô hình nên hỗ trợ cán bộ tín dụng, không tự động từ chối khách hàng.",
+               "Tuổi chủ tài khoản cũng là thuộc tính nhạy cảm và gần như không đóng góp vào dự báo, nên cần cân nhắc bỏ khi áp dụng thật."])
 
 
 def finish_with_word():

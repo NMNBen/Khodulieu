@@ -257,3 +257,65 @@ CREATE TABLE mart_customer_360 (
     has_order INT NOT NULL,          -- 1 nếu tài khoản có lệnh định kỳ
     value_segment NVARCHAR(50) NOT NULL          -- Phân khúc theo tứ phân vị số dư bình quân
 );
+
+-- ---------- LỚP HỌC MÁY ----------
+-- Đặc trưng dự báo nợ xấu, do ETL dựng. Hạt: một khoản vay.
+-- Chỉ dùng dữ liệu phát sinh TRƯỚC ngày vay để mô hình không "nhìn thấy tương lai".
+CREATE TABLE mart_loan_features (
+    loan_id INT PRIMARY KEY, -- Khoản vay
+    account_key INT NOT NULL, -- Tài khoản
+    date_key INT NOT NULL, -- Ngày vay, cũng là mốc chốt đặc trưng
+    principal_cents BIGINT NOT NULL,    -- Tiền gốc
+    duration_months INT NOT NULL,    -- Kỳ hạn (tháng)
+    monthly_payment_cents BIGINT NOT NULL, -- Tiền trả hằng tháng
+    account_age_days INT NOT NULL,   -- Số ngày từ khi mở tài khoản đến ngày vay
+    owner_age INT NOT NULL,          -- Tuổi chủ tài khoản trong năm vay
+    tx_per_month DECIMAL(9,4) NOT NULL,          -- Số giao dịch bình quân tháng trước ngày vay
+    avg_monthly_credit_cents BIGINT NOT NULL, -- Tiền vào bình quân tháng trước ngày vay
+    avg_monthly_debit_cents BIGINT NOT NULL, -- Tiền ra bình quân tháng trước ngày vay
+    balance_cents BIGINT NOT NULL,      -- Số dư ngay trước ngày vay, bằng lũy kế tiền vào trừ tiền ra
+    min_balance_cents BIGINT NOT NULL,  -- Số dư thấp nhất trước ngày vay
+    avg_balance_cents BIGINT NOT NULL,  -- Số dư cuối tháng bình quân trước ngày vay
+    negative_tx_count INT NOT NULL,  -- Số giao dịch để lại số dư âm trước ngày vay
+    payment_to_income DECIMAL(9,4) NOT NULL,     -- Tiền trả hằng tháng chia cho tiền vào bình quân tháng
+    has_card INT NOT NULL,           -- 1 nếu đã có thẻ trước ngày vay
+    unemployment_rate DECIMAL(9,4),              -- Tỷ lệ thất nghiệp của địa bàn, đúng phiên bản SCD2 tại ngày vay
+    average_salary_czk INT,          -- Lương bình quân của địa bàn
+    is_bad INT NOT NULL CHECK (is_bad IN (0,1)) -- Nhãn cần dự báo: 1 nếu trạng thái B hoặc D
+);
+-- Năm bảng dưới đây do ml/train.py ghi; ETL chỉ tạo bảng trống.
+CREATE TABLE ml_model_metric (
+    model_name NVARCHAR(50) NOT NULL,            -- Mô hình
+    evaluation NVARCHAR(30) NOT NULL,            -- Cách đánh giá: Kiểm định chéo hoặc Theo thời gian
+    roc_auc DECIMAL(9,4) NOT NULL,               -- ROC-AUC, bình quân các lần chia nếu là kiểm định chéo
+    roc_auc_std DECIMAL(9,4),                    -- Độ lệch chuẩn của ROC-AUC giữa các lần chia
+    pr_auc DECIMAL(9,4) NOT NULL,                -- PR-AUC (average precision)
+    pr_auc_std DECIMAL(9,4),                     -- Độ lệch chuẩn của PR-AUC giữa các lần chia
+    is_selected INT NOT NULL,        -- 1 nếu là mô hình được chọn để chấm điểm
+    PRIMARY KEY (model_name, evaluation)
+);
+CREATE TABLE ml_feature_importance (
+    feature_name VARCHAR(128) PRIMARY KEY,       -- Tên cột đặc trưng trong mart_loan_features
+    feature_label NVARCHAR(50) NOT NULL,         -- Tên hiển thị tiếng Việt
+    importance DECIMAL(9,4) NOT NULL,            -- Mức giảm PR-AUC khi xáo trộn đặc trưng trên tập kiểm tra
+    importance_std DECIMAL(9,4) NOT NULL         -- Độ lệch chuẩn giữa các lần chia
+);
+CREATE TABLE ml_loan_score (
+    loan_id INT PRIMARY KEY, -- Khoản vay
+    risk_score DECIMAL(9,4) NOT NULL,            -- Điểm rủi ro 0-1, do các mô hình chưa từng thấy khoản vay này chấm; dùng để xếp hạng, không phải xác suất
+    risk_rank INT NOT NULL UNIQUE,   -- Thứ hạng, 1 là rủi ro nhất
+    risk_band NVARCHAR(20) NOT NULL CHECK (risk_band IN (N'Cao',N'Trung bình',N'Thấp')) -- Cao: 20% đầu; Trung bình: 30% tiếp theo; Thấp: còn lại
+);
+CREATE TABLE ml_cluster_choice (
+    cluster_count INT PRIMARY KEY,   -- Số cụm thử nghiệm
+    silhouette DECIMAL(9,4) NOT NULL,            -- Hệ số silhouette, càng cao các cụm càng tách biệt
+    stability DECIMAL(9,4) NOT NULL,             -- Độ ổn định: ARI bình quân khi học lại trên 80% dữ liệu
+    is_selected INT NOT NULL         -- 1 nếu là số cụm được chọn
+);
+CREATE TABLE ml_customer_segment (
+    account_key INT PRIMARY KEY, -- Tài khoản
+    cluster_id INT NOT NULL,         -- Số thứ tự cụm
+    cluster_name NVARCHAR(50) NOT NULL,          -- Tên cụm
+    tx_per_month DECIMAL(9,4) NOT NULL,          -- Số giao dịch bình quân tháng
+    cash_share DECIMAL(9,4) NOT NULL             -- Tỷ trọng tiền mặt và rút thẻ trong tổng tiền ra
+);

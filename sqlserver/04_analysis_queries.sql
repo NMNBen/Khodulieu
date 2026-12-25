@@ -69,3 +69,27 @@ SELECT g.region_name AS vung, CASE g.is_current WHEN 1 THEN '1996' ELSE '1995' E
        CAST(1000.0*SUM(g.crime_count)/SUM(CASE WHEN g.crime_count IS NOT NULL THEN g.population END) AS DECIMAL(9,1)) AS toi_pham_tren_1000_dan,
        CAST(AVG(g.unemployment_rate) AS DECIMAL(9,2)) AS that_nghiep_bq_pct
 FROM dim_district g GROUP BY g.region_name, g.is_current ORDER BY vung, phien_ban;
+
+-- [A10] Học máy: tỷ lệ nợ xấu thực tế theo nhóm điểm rủi ro của mô hình.
+SELECT r.risk_band AS nhom_rui_ro, COUNT(*) AS khoan_vay, SUM(s.is_bad) AS no_xau,
+       CAST(AVG(100.0*s.is_bad) AS DECIMAL(5,1)) AS ty_le_no_xau_pct,
+       CAST(SUM(l.principal_cents)/1e8 AS DECIMAL(12,1)) AS tien_goc_trieu
+FROM ml_loan_score r
+JOIN fact_loan l ON l.loan_id=r.loan_id
+JOIN dim_loan_status s ON s.loan_status_key=l.loan_status_key
+GROUP BY r.risk_band ORDER BY ty_le_no_xau_pct DESC;
+
+-- [A11] Học máy: hồ sơ của từng cụm khách hàng. Tuổi, thẻ và khoản vay không tham gia phân cụm.
+SELECT c.cluster_name AS cum, COUNT(*) AS tai_khoan,
+       CAST(AVG(m.avg_monthly_credit_cents/100.0) AS DECIMAL(12,0)) AS tien_vao_thang_czk,
+       CAST(AVG(m.avg_balance_cents/100.0) AS DECIMAL(12,0)) AS so_du_bq_czk,
+       CAST(AVG(c.tx_per_month) AS DECIMAL(9,1)) AS giao_dich_thang,
+       CAST(AVG(100.0*c.cash_share) AS DECIMAL(5,1)) AS tien_mat_pct,
+       CAST(AVG(1.0*(1998-k.birth_year)) AS DECIMAL(5,1)) AS tuoi_bq,
+       CAST(AVG(100.0*m.has_card) AS DECIMAL(5,1)) AS co_the_pct,
+       CAST(AVG(100.0*m.has_loan) AS DECIMAL(5,1)) AS co_vay_pct,
+       CAST(AVG(100.0*m.has_order) AS DECIMAL(5,1)) AS co_lenh_dinh_ky_pct
+FROM ml_customer_segment c
+JOIN mart_customer_360 m ON m.account_key=c.account_key
+JOIN dim_client k ON k.client_key=m.client_key
+GROUP BY c.cluster_id, c.cluster_name ORDER BY c.cluster_id;
